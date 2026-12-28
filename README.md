@@ -99,7 +99,7 @@ kuro film.mkv        # a film
 
 ## Keyboard shortcuts
 
-These are the ones to begin with. `?` in Kuro has them all.
+These are the ones to begin with. `?` in Kuro has them all, and so does [the website](https://kuro.srlgpta.xyz/keys).
 
 <details open>
 <summary><b>Watching</b></summary>

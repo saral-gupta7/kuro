@@ -123,15 +123,20 @@ const demos = {}
   const looks = { none: 'none', noir: 'grayscale(1) contrast(1.35) brightness(.92)', silver: 'grayscale(1) contrast(.95) brightness(1.12)', faded: 'saturate(.62) contrast(.84) brightness(1.12)', amber: 'url(#amber)', cold: 'url(#cold) saturate(.9)', vivid: 'saturate(1.65) contrast(1.1)' }
   const names = Object.keys(looks)
   let look = 1, x = 50
-  const wear = i => { look = (i + names.length) % names.length; after.style.filter = looks[names[look]]; chips.forEach((c, n) => { c.classList.toggle('on', n === look); c.ariaPressed = n === look }) }
+  const worn = document.createElement('div'); worn.className = 'worn'; worn.ariaHidden = 'true'
+  worn.append(...chips.map(c => { const s = document.createElement('span'); s.textContent = c.textContent; return s })); $('.chips', box).append(worn)
+  // The window over the row goes to the one that is worn: gliding after a press, at once after a key.
+  const place = now => { const c = chips[look], w = worn.offsetWidth, l = c.offsetLeft - worn.offsetLeft; worn.classList.toggle('now', !!now); worn.style.setProperty('--l', `${l}px`); worn.style.setProperty('--r', `${w - l - c.offsetWidth}px`) }
+  const wear = (i, now) => { look = (i + names.length) % names.length; after.style.filter = looks[names[look]]; chips.forEach((c, n) => { c.ariaPressed = n === look }); place(now) }
   const at = p => { x = clamp(p, 0, 100); box.style.setProperty('--x', `${x}%`); split.ariaValueNow = Math.round(x) }
   const glide = async (to, ms, go) => { const from = x, t0 = performance.now(); for (;;) { const t = clamp((performance.now() - t0) / ms); at(from + (to - from) * t * t * (3 - 2 * t)); if (t === 1 || !go()) return; await new Promise(requestAnimationFrame) } }
   chips.forEach((c, i) => { c.onclick = () => { taken('tint'); wear(i) } })
   split.onpointerdown = e => { split.setPointerCapture(e.pointerId); taken('tint'); split.held = true }
   split.onpointermove = e => { if (split.held) { const r = box.getBoundingClientRect(); at((e.clientX - r.x) / r.width * 100) } }
   split.onpointerup = split.onpointercancel = () => { split.held = false }
-  demos.tint = { keys: { h: () => at(x - 5), l: () => at(x + 5), t: () => wear(look + 1), '\\': () => at(x < 100 ? 100 : 50) }, show: async go => { await glide(18, 1300, go); if (!go()) return; await glide(50, 1100, go); for (const i of [4, 5, 1]) { await wait(1300); if (!go()) return; wear(i) } } }
-  wear(1); at(50)
+  demos.tint = { keys: { h: () => at(x - 5), l: () => at(x + 5), t: () => wear(look + 1, true), '\\': () => at(x < 100 ? 100 : 50) }, show: async go => { await glide(18, 1300, go); if (!go()) return; await glide(50, 1100, go); for (const i of [4, 5, 1]) { await wait(1300); if (!go()) return; wear(i) } } }
+  wear(1, true); at(50)
+  document.fonts.ready.then(() => place(true)); new ResizeObserver(() => place(true)).observe($('.chips', box))
 }
 
 // ---- silences
@@ -223,4 +228,22 @@ new ResizeObserver(() => { demos.fine.draw(); demos.pace.draw() }).observe(docum
 document.fonts.ready.then(() => demos.pace.draw())
 
 const up = new IntersectionObserver(all => { for (const e of all) if (e.isIntersecting) { e.target.classList.add('seen'); up.unobserve(e.target) } }, { threshold: .15 })
-for (const el of all('.say, .part > .bench, .part > .screen, .two article, .shots, table, .cols, .last .screen')) { if (el.tagName !== 'TABLE') el.classList.add('rise'); up.observe(el) }
+for (const el of all('.say, .part > .bench, .part > .screen, .two article, .shots, table, .last .screen')) { if (el.tagName !== 'TABLE') el.classList.add('rise'); up.observe(el) }
+
+// ---- questions: beside a list there is always an answer, and the arrows go through it
+{
+  const box = $('.asked'), them = all('details', box), aside = matchMedia('(min-width: 861px)')
+  const ask = (d, now) => { box.classList.toggle('now', !!now); d.open = true }
+  for (const d of them) $('summary', d).onclick = e => { box.classList.toggle('now', !e.detail); if (aside.matches && d.open) e.preventDefault() }
+  box.onkeydown = e => {
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key], i = them.indexOf(e.target.closest('summary')?.parentElement)
+    if (!by || i < 0) return
+    e.preventDefault(); const d = them[clamp(i + by, 0, them.length - 1)]; $('summary', d).focus(); if (aside.matches) ask(d, true)
+  }
+  aside.onchange = () => { if (aside.matches && !them.some(d => d.open)) ask(them[0], true) }
+  const linked = () => { const d = them.find(d => '#' + d.id === location.hash); if (d) { ask(d); box.scrollIntoView({ block: 'center' }) } }
+  addEventListener('hashchange', linked); $('.over a[href="#first"]').addEventListener('click', () => setTimeout(linked)); linked()
+}
+
+// The keys moved to a page of their own.
+if (location.hash === '#keys') location.replace('/keys')

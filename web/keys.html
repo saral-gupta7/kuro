@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Every key in Kuro, the Vim-style video player for Mac</title>
+<meta name="description" content="Every key and command in Kuro: watching, speed, picture by picture, cutting, colour, the library and export.">
+<link rel="canonical" href="https://kuro.srlgpta.xyz/keys">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="theme-color" content="#f5f4f1">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kuro">
+<meta property="og:title" content="Every key in Kuro, the Vim-style video player for Mac">
+<meta property="og:description" content="Every key and command in Kuro: watching, speed, picture by picture, cutting, colour, the library and export.">
+<meta property="og:url" content="https://kuro.srlgpta.xyz/keys">
+<meta property="og:image" content="https://kuro.srlgpta.xyz/assets/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A girl and her dog above a mountain valley, playing in Kuro">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/icon.png" type="image/png" sizes="256x256">
+<link rel="apple-touch-icon" href="/assets/icon-512.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/Geist-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/Geist-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.className=matchMedia("(prefers-reduced-motion: reduce)").matches?"js":"js moves"</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://kuro.srlgpta.xyz/keys","url":"https://kuro.srlgpta.xyz/keys","name":"Every key in Kuro, the Vim-style video player for Mac","description":"Every key and command in Kuro: watching, speed, picture by picture, cutting, colour, the library and export.","inLanguage":"en","isPartOf":{"@id":"https://kuro.srlgpta.xyz/#site"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Kuro","item":"https://kuro.srlgpta.xyz/"},{"@type":"ListItem","position":2,"name":"Keys","item":"https://kuro.srlgpta.xyz/keys"}]}]}</script>
+</head>
+<body>
+<header class="top">
+  <a class="name" href="/"><img src="/assets/icon.png" width="30" height="30" alt="">Kuro</a>
+  <nav aria-label="Page"><a href="/#does">What it does</a><a class="stay" href="/keys" aria-current="page">Keys</a><a href="/#questions">Questions</a><a class="button small-b" href="/kuro-macos-arm64.dmg" download>Download</a></nav>
+</header>
+
+<main class="allkeys">
+<div class="opening">
+  <h1>The keys</h1>
+  <p>If you know Vim, you know most of them. If you don’t, start with Watching: the buttons in Kuro do the rest.<span class="press"> Press a key and it lights up here.</span></p>
+  <nav class="labels" aria-label="Groups of keys"><a href="#watching">Watching</a><a href="#speed">Speed</a><a href="#precise">Picture by picture</a><a href="#cutting">Cutting</a><a href="#strip">On the strip</a><a href="#colour">Colour</a><a href="#library">Library</a><a href="#export">Export</a><a href="#commands">Commands</a><a href="#window">The window</a></nav>
+</div>
+
+<section class="group" id="watching">
+  <div><h2>Watching</h2><p>While a film plays.</p></div>
+  <dl><div><dt><kbd>Space</kbd></dt><dd>Play, or rest</dd></div><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>Five seconds back, or on</dd></div><div><dt><kbd>H</kbd><kbd>L</kbd></dt><dd>One picture back, or on</dd></div><div><dt><kbd>w</kbd><kbd>b</kbd></dt><dd>The next scene, the one before</dd></div><div><dt><kbd>)</kbd><kbd>(</kbd></dt><dd>The next line that is said, the one before</dd></div><div><dt><kbd>}</kbd><kbd>{</kbd></dt><dd>The next chapter, the one before</dd></div><div><dt><kbd>gg</kbd><kbd>G</kbd><kbd>50%</kbd></dt><dd>The beginning, the end, halfway</dd></div><div><dt><kbd>j</kbd><kbd>k</kbd></dt><dd>Softer, louder</dd></div><div><dt><kbd>m</kbd></dt><dd>Mute</dd></div><div><dt><kbd>f</kbd></dt><dd>Fill the screen, and back</dd></div><div><dt><kbd>zi</kbd><kbd>zo</kbd><kbd>zz</kbd></dt><dd>Closer, further, all of it</dd></div><div><dt><kbd>Ma</kbd><kbd>'a</kbd></dt><dd>Remember a place, go back to it</dd></div><div><dt><kbd>S</kbd><kbd>A</kbd></dt><dd>Subtitles, sound tracks</dd></div><div><dt><kbd>g/</kbd><kbd>n</kbd><kbd>N</kbd></dt><dd>Search what is said, go through it</dd></div><div><dt><kbd>s</kbd><kbd>yit</kbd></dt><dd>Save this picture, copy the words in it</dd></div><div><dt><kbd>J</kbd><kbd>i</kbd></dt><dd>Next film, facts about this one</dd></div></dl>
+</section>
+
+<section class="group" id="speed">
+  <div><h2>Speed</h2><p><kbd>gs</kbd> opens the dial.</p></div>
+  <dl><div><dt><kbd>&lt;</kbd><kbd>&gt;</kbd></dt><dd>Slower, faster, without the dial</dd></div><div><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>The same, in fine steps</dd></div><div><dt><kbd>g=</kbd></dt><dd>Normal speed, and back</dd></div><div><dt><kbd>2.5</kbd><kbd>Enter</kbd></dt><dd>Any speed from 0.05 to 100</dd></div><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>Fine steps on the dial. H and L are large ones</dd></div><div><dt><kbd>=</kbd><kbd>t</kbd></dt><dd>Normal, and back to the last one</dd></div><div><dt><kbd>w</kbd></dt><dd>Make the film itself this fast</dd></div></dl>
+</section>
+
+<section class="group" id="precise">
+  <div><h2>Picture by picture</h2><p><kbd>t</kbd> starts, and stops.</p></div>
+  <dl><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>One step. H and L are ten</dd></div><div><dt><kbd>k</kbd><kbd>j</kbd></dt><dd>Smaller steps, down to one picture, or larger</dd></div><div><dt><kbd>,</kbd><kbd>;</kbd></dt><dd>One picture, whatever the step</dd></div><div><dt><kbd>120G</kbd></dt><dd>Go to picture 120</dd></div><div><dt><kbd>i</kbd><kbd>o</kbd></dt><dd>Where a stretch begins, and ends</dd></div><div><dt><kbd>d</kbd><kbd>y</kbd><kbd>c</kbd></dt><dd>Cut it, copy it, make a file of it</dd></div></dl>
+</section>
+
+<section class="group" id="cutting">
+  <div><h2>Cutting</h2><p>At any time, with Vim’s verbs.</p></div>
+  <dl><div><dt><kbd>dd</kbd></dt><dd>Cut this scene</dd></div><div><dt><kbd>d w</kbd></dt><dd>Cut to the next scene, or any other way</dd></div><div><dt><kbd>yic</kbd><kbd>p</kbd></dt><dd>Copy a chapter, put it in elsewhere</dd></div><div><dt><kbd>c }</kbd></dt><dd>Make a file of a stretch</dd></div><div><dt><kbd>"ay</kbd><kbd>"ap</kbd></dt><dd>Keep it under a name, put it in</dd></div><div><dt><kbd>u</kbd><kbd>^R</kbd></dt><dd>Undo, redo</dd></div><div><dt><kbd>.</kbd></dt><dd>The same again</dd></div><div><dt><kbd>qa</kbd><kbd>q</kbd><kbd>@a</kbd></dt><dd>Record keys, stop, play them</dd></div><div><dt><kbd>r</kbd><kbd>F</kbd></dt><dd>Turn, mirror</dd></div><div><dt><kbd>=</kbd></dt><dd>Level the sound</dd></div></dl>
+</section>
+
+<section class="group" id="strip">
+  <div><h2>On the strip</h2><p><kbd>v</kbd> shows the scenes in a row.</p></div>
+  <dl><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>Move the selection. H and L by one picture</dd></div><div><dt><kbd>w</kbd><kbd>b</kbd></dt><dd>Make it longer, or shorter</dd></div><div><dt><kbd>s</kbd><kbd>)</kbd><kbd>(</kbd></dt><dd>This scene, the next, the one before</dd></div><div><dt><kbd>j</kbd><kbd>k</kbd></dt><dd>More of the film, or less</dd></div><div><dt><kbd>Enter</kbd><kbd>d</kbd></dt><dd>Cut it out</dd></div><div><dt><kbd>t</kbd></dt><dd>Keep only this</dd></div><div><dt><kbd>c</kbd></dt><dd>Make a file of it</dd></div></dl>
+</section>
+
+<section class="group" id="colour">
+  <div><h2>Colour</h2><p><kbd>K</kbd> opens the sliders.</p></div>
+  <dl><div><dt><kbd>j</kbd><kbd>k</kbd></dt><dd>The next slider, the one before</dd></div><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>Less, more. H and L by ten</dd></div><div><dt><kbd>0</kbd><kbd>U</kbd></dt><dd>This one back, all of them</dd></div><div><dt><kbd>t</kbd><kbd>!</kbd></dt><dd>The next filter, all filters</dd></div><div><dt><kbd>\</kbd></dt><dd>Before and after, with a line to pull</dd></div><div><dt><kbd>gy</kbd><kbd>gp</kbd></dt><dd>Carry colours and shape to another film</dd></div></dl>
+</section>
+
+<section class="group" id="library">
+  <div><h2>Library</h2><p><kbd>-</kbd> shows the films in this folder.</p></div>
+  <dl><div><dt><kbd>Enter</kbd></dt><dd>Play it, or join those that are chosen</dd></div><div><dt><kbd>/</kbd></dt><dd>Find: a name, mkv, 4k, &gt;10min</dd></div><div><dt><kbd>c</kbd></dt><dd>Tiles, or a compact list</dd></div><div><dt><kbd>x</kbd><kbd>a</kbd></dt><dd>Choose it, choose all</dd></div><div><dt><kbd>O</kbd></dt><dd>Sort</dd></div><div><dt><kbd>r</kbd><kbd>d</kbd></dt><dd>Rename, move to the Bin</dd></div><div><dt><kbd>s</kbd></dt><dd>Two that are chosen, side by side</dd></div><div><dt><kbd>gh</kbd></dt><dd>Home: all folders with films</dd></div></dl>
+</section>
+
+<section class="group" id="export">
+  <div><h2>Export</h2><p>Always a new file.</p></div>
+  <dl><div><dt><kbd>gx</kbd></dt><dd>Export, with everything to choose from</dd></div><div><dt><kbd>:w a.mp4 &lt;25M</kbd></dt><dd>Export at once, made to fit. Also 720p, 30fps, silent</dd></div><div><dt><kbd>:w burn</kbd></dt><dd>With the subtitles in the picture</dd></div><div><dt><kbd>:gif</kbd></dt><dd>Make a GIF</dd></div><div><dt><kbd>:audio</kbd></dt><dd>Save only the sound</dd></div><div><dt><kbd>:argdo w .mp4</kbd></dt><dd>Do it to all the films that are chosen</dd></div></dl>
+</section>
+
+<section class="group" id="commands">
+  <div><h2>Commands</h2><p><kbd>:</kbd> lists everything there is to do.</p></div>
+  <dl><div><dt><kbd>:g/silence/d</kbd></dt><dd>Take out every silence</dd></div><div><dt><kbd>:g/word/d</kbd></dt><dd>Take out the lines with a word in them</dd></div><div><dt><kbd>:trim 0:10 0:20</kbd></dt><dd>Keep only a stretch</dd></div><div><dt><kbd>:1:30</kbd><kbd>:120f</kbd></dt><dd>Go to a time, or a picture</dd></div><div><dt><kbd>:sub file</kbd></dt><dd>Load subtitles</dd></div><div><dt><kbd>:vs file</kbd></dt><dd>Compare with another film</dd></div><div><dt><kbd>:theme</kbd></dt><dd>Change the colours</dd></div><div><dt><kbd>:map X dd</kbd></dt><dd>Give a key something else to do</dd></div></dl>
+</section>
+
+<section class="group" id="window">
+  <div><h2>The window</h2><p>The same everywhere.</p></div>
+  <dl><div><dt><kbd>⌘.</kbd></dt><dd>Calm: the bars go by themselves</dd></div><div><dt><kbd>⌘G</kbd></dt><dd>Glass</dd></div><div><dt><kbd>⌘T</kbd></dt><dd>Themes</dd></div><div><dt><kbd>⌘,</kbd></dt><dd>Settings</dd></div><div><dt><kbd>⇧⌘H</kbd></dt><dd>Home</dd></div><div><dt><kbd>?</kbd></dt><dd>Every key, inside Kuro</dd></div></dl>
+</section>
+
+<footer><p><a href="/">Back to Kuro</a></p><p>Any key can be given something else to do, in <kbd>~/.config/kuro/kurorc</kbd></p></footer>
+</main>
+<script>
+// The page goes by j, k, gg and G, as Kuro does, and a key that is pressed lights up wherever it stands.
+const keys = [...document.querySelectorAll('dt kbd, .group p kbd')]
+const light = t => { for (const b of keys) if (b.textContent === t) { b.classList.add('hit'); clearTimeout(b.off); b.off = setTimeout(() => b.classList.remove('hit'), 260) } }
+let last = ''
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  light(e.key === ' ' ? 'Space' : e.key)
+  if (e.key !== last && last.length === 1) light(last + e.key); else if (e.key === last) light(last + last)
+  const by = { j: .5, k: -.5 }[e.key]
+  if (by) scrollBy({ top: by * innerHeight })
+  else if (e.key === 'G') scrollTo({ top: document.documentElement.scrollHeight })
+  else if (e.key === 'g' && last === 'g') { last = ''; return scrollTo({ top: 0 }) }
+  last = e.key
+})
+</script>
+</body>
+</html>
