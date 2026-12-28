@@ -599,14 +599,18 @@ fn Session.browsing(mut s: Session, k: Key) needs { std.sys.Fs } {
     if s.gathers_g(k) { return }
     let n = s.times().to_i64()
     let cols = s.shelf.cols.to_i64()
+    let page = s.shelf.page.to_i64()
+    let list = s.set.compact
     if k.ctrl {
-        match k.ch { 'd' | 'f' => s.shelf.move_by(cols * 3), 'u' | 'b' => s.shelf.move_by(0 - cols * 3), _ => () }
+        match k.ch { 'd' | 'f' => s.shelf.move_by(cols * page), 'u' | 'b' => s.shelf.move_by(0 - cols * page), _ => () }
         s.clear()
         return
     }
     match k.ch {
-        'h' | LEFT => s.shelf.move_by(0 - n)
-        'l' | RIGHT => s.shelf.move_by(n)
+        // In a list there is nothing at the left, and the film at the right.
+        'h' | LEFT => if !list { s.shelf.move_by(0 - n) }
+        'l' | RIGHT => if list { s.enter_film() } else { s.shelf.move_by(n) }
+        'c' => s.lay_out(!list)
         'j' | DOWN => s.shelf.move_by(n * cols)
         'k' | UP => s.shelf.move_by(0 - n * cols)
         'G' | END => s.shelf.move_by(1_000_000)

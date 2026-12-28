@@ -1,0 +1,125 @@
+/// The library as a compact list, with the film the choice rests on beside it.
+namespace kuroapp
+
+/// How tall a line is.
+const LINE: f64 = 36.0
+/// How long the choice rests before a large picture is made: going down the list opens no films on the way.
+const CHOICE_NS: u64 = 140_000_000
+
+/// What the large picture of a film is called.
+fn large_key(path: str) -> u64 { std.hash.xxh64(path, 9_000_000_001) }
+
+/// How wide the list is. A narrow window has only that.
+fn Face.list_wide(f: Face) -> f64 { if f.w < 700.0 { f.w } else { f.w - kuro.clampf((f.w * 0.4).round(), 290.0, 600.0) } }
+
+fn Face.lines(mut f: Face, mut sh: ui.Window, n: u64) needs { ui.WindowHost } {
+    let th = f.th()
+    let on = f.bar_tint()
+    let list = f.list_wide()
+    let top = HEAD + 8.0
+    f.s.shelf.cols = 1
+    f.s.shelf.page = std.num.max(((f.h - top) / LINE * 0.5).to_u64(), 1)
+    f.roll(1, LINE, top, f.h, LINE * 2.0)
+    // The list stands on a ground of its own.
+    f.fill(box(0.0, HEAD, list, f.h - HEAD), Fill { tint: on, alpha: if f.glassy() { 0.42 } else { 1.0 } })
+    if list < f.w { f.fill(box(list - 1.0, HEAD, 1.0, f.h - HEAD), Fill { tint: kuro.mix(on, th.text, 0.09) }) }
+    for i in 0..n {
+        let y = top + i.to_f64() * LINE - f.lib_top
+        if y + LINE < HEAD || y > f.h { continue }
+        let q = f.s.shelf.all[f.s.shelf.shown[i]].clone()
+        let at = box(8.0, y, list - 16.0, LINE - 2.0)
+        let mid = at.y + at.h * 0.5
+        let here = i == f.s.shelf.at
+        let over = f.hover(at)
+        let ground = if here { kuro.mix(on, th.accent, 0.2) } else { on }
+        if here { f.pieces.push(Piece { at, kind: .Fill(Fill { tint: ground, corner: 8.0 }), layer: 0, glide: "line", drift: 0.0 - f.lib_top }) } else if over { f.fill(at, Fill { tint: kuro.mix(on, th.text, 0.055), corner: 8.0 }) }
+        let pic = box(at.x + 5.0, mid - 12.0, 43.0, 24.0)
+        f.cover(mut sh, q.path, pic, 4.0, 0.0, if q.known && q.w <= 0.0 { "wave" } else { "film" })
+        // How far it was watched, along its foot.
+        if q.known && q.dur > 0.0 && q.left > 0.0 { f.fill(box(pic.x + 3.0, pic.y + 19.5, std.f64.max(37.0 * std.f64.min(q.left / q.dur, 1.0), 3.0), 2.0), Fill { tint: th.accent, corner: 1.0 }) }
+        let x = pic.x + pic.w + 11.0
+        let right = at.x + at.w - 12.0
+        if q.picked {
+            let b = box(right - 18.0, mid - 9.0, 18.0, 18.0)
+            f.fill(b, Fill { tint: th.accent, corner: 9.0 })
+            f.icon(mut sh, "check", box(b.x + 3.5, b.y + 3.5, 11.0, 11.0), ink_on(th.accent))
+            right -= 28.0
+        }
+        // One line: the name, and what fits beside it in columns.
+        let soft = kuro.mix(ground, th.text, if here { 0.76 } else { 0.58 })
+        let cols: [(str, f64); 3] = [(if q.known && q.dur > 0.0 { kuro.clock(q.dur) } else { "" }, 62.0), (if q.size > 0 { kuro.weight(q.size) } else { "" }, 70.0), (if q.w > 0.0 { "${q.w.to_u64()} × ${q.h.to_u64()}" } else { "" }, 100.0)]
+        for (t, w) in cols {
+            if right - w - x < 170.0 { break }
+            if !t.is_empty() { let _ = f.words_end(sh, right, mid, w, t, 11.5, SANS, soft) }
+            right -= w
+        }
+        let face = if here { MEDIUM } else { SANS }
+        let (t, k) = cut_name(sh, if f.has_twin(q.name) { q.name.clone() } else { bare_name(q.name) }, right - x - 10.0, 12.5, face)
+        let _ = f.words(sh, x, mid, k + 3.0, t, 12.5, face, if here { th.strong } else { th.text })
+        f.zone(at, .Tile(i))
+    }
+    // How far down the list this is.
+    if f.lib_all > 1.0 {
+        let room = f.h - HEAD - 6.0
+        let long = std.f64.max(room * room / (room + f.lib_all), 24.0)
+        f.fill(box(list - 5.0, HEAD + 3.0 + (room - long) * f.lib_top / f.lib_all, 2.5, long), Fill { tint: kuro.mix(on, th.text, 0.22), corner: 1.25 })
+    }
+    if n > 0 && list < f.w { f.known(mut sh, box(list, HEAD, f.w - list, f.h - HEAD)) }
+}
+
+/// The film the choice rests on: a large picture, and what there is to know under it.
+fn Face.known(mut f: Face, mut sh: ui.Window, at: Box4) needs { ui.WindowHost } {
+    let th = f.th()
+    let q = if f.s.shelf.here() is .Some(q) { q.clone() } else { return }
+    let pad = 20.0
+    let w = at.w - pad * 2.0
+    // All of it, as large as there is room for.
+    let tall = std.f64.max(std.f64.min((w * 9.0 / 16.0).round(), (at.h * 0.56).round() - pad), 60.0)
+    let room = box(at.x + pad, at.y + pad, w, tall)
+    let pic = room
+    if q.w > 0.0 && q.h > 0.0 {
+        let k = std.f64.min(room.w / q.w, room.h / q.h)
+        let (a, b) = ((q.w * k).round(), (q.h * k).round())
+        pic = box((room.x + (room.w - a) * 0.5).round(), room.y, a, b)
+    }
+    let big = large_key(q.path)
+    // The small one stands in until the large one is there.
+    let from = f.pieces.len()
+    f.cover(mut sh, q.path, pic, 10.0, 0.0, if q.known && q.w <= 0.0 { "wave" } else { "film" })
+    if q.known && q.w > 0.0 {
+        let _ = f.small(big, pic, 10.0, 1.0, 0.0)
+        if !f.has(big) {
+            if f.rest_of != q.path { f.rest_of = q.path.clone(); f.rest_since = f.now }
+            if f.still || f.now >= f.rest_since + CHOICE_NS { f.large = .Some((q.path.clone(), std.f64.min(q.dur * 0.12, 90.0), big)) } else { f.more = true }
+        }
+    }
+    // These aren't the pictures of the list, whose growing goes by the same names.
+    for i in from..f.pieces.len() { f.pieces[i].whose = 0 }
+    if f.hover(pic) {
+        let c = box((pic.x + pic.w * 0.5 - 22.0).round(), (pic.y + pic.h * 0.5 - 22.0).round(), 44.0, 44.0)
+        f.fill(c, Fill { tint: 0x0b0c10, alpha: 0.62, corner: 22.0 })
+        f.icon(mut sh, "play", box(c.x + 13.0, c.y + 12.0, 20.0, 20.0), 0xffffff)
+    }
+    f.zone(pic, .Key(kuro.ENTER))
+    let x = room.x + 2.0
+    let y = pic.y + pic.h + 26.0
+    let (t, k) = cut_name(sh, q.name, w - 4.0, 14.5, BOLD)
+    let _ = f.words(sh, x, y, k + 3.0, t, 14.5, BOLD, th.strong)
+    let all: Vec<(str, str)> = []
+    if q.known && q.dur > 0.0 {
+        all.push(("Length", kuro.clock(q.dur)))
+        if q.left > 0.0 { all.push(("Watched", "${kuro.clock(q.left)}, ${(std.f64.min(q.left / q.dur, 1.0) * 100.0).round().to_u64()}%")) }
+    }
+    if q.w > 0.0 { all.push(("Picture", "${q.w.to_u64()} × ${q.h.to_u64()}")) }
+    if !q.codec.is_empty() { all.push(("Made with", q.codec.clone())) }
+    if q.size > 0 { all.push(("Size", kuro.weight(q.size))) }
+    all.push(("Folder", f.s.short(f.s.shelf.dir)))
+    y += 30.0
+    for (name, value) in all {
+        if y > at.y + at.h - 14.0 { break }
+        let _ = f.words(sh, x, y, 78.0, name, 12.0, SANS, kuro.mix(th.ground, th.text, 0.6))
+        let (v, n) = cut_name(sh, value, w - 84.0, 12.0, MEDIUM)
+        let _ = f.words(sh, x + 80.0, y, n + 3.0, v, 12.0, MEDIUM, th.text)
+        y += 23.0
+    }
+}

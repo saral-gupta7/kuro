@@ -5,7 +5,7 @@ namespace kuro
 /// waits for more.
 pub struct Action { pub name: str, pub keys: str, pub does: str }
 
-pub const ACTIONS: [Action; 50] = [
+pub const ACTIONS: [Action; 51] = [
     Action { name: "Edit", keys: "v", does: "v" }
     Action { name: "Colour", keys: "K", does: "K" }
     Action { name: "All films here", keys: "-", does: "-" }
@@ -49,6 +49,7 @@ pub const ACTIONS: [Action; 50] = [
     Action { name: "Fill the screen", keys: "f", does: "f" }
     Action { name: "Mute", keys: "m", does: "m" }
     Action { name: "Calm", keys: "⌘.", does: ":hush" }
+    Action { name: "Compact library", keys: "c", does: ":compact" }
     Action { name: "Glass", keys: "⌘G", does: ":glass" }
     Action { name: "Show it in the Finder", keys: "O", does: "O" }
     Action { name: "Next film in the folder", keys: "J", does: "J" }
@@ -61,7 +62,7 @@ pub const ACTIONS: [Action; 50] = [
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line without keys is a heading.
-pub const HELP: [Hint; 77] = [
+pub const HELP: [Hint; 78] = [
     Hint { keys: "", does: "Watch" }
     Hint { keys: "Space", does: "Play, or rest" }
     Hint { keys: "h  l", does: "Five seconds back, or on" }
@@ -128,6 +129,7 @@ pub const HELP: [Hint; 77] = [
     Hint { keys: "x  a", does: "Choose it, choose all" }
     Hint { keys: "/", does: "Find: a name, mkv, 4k, >10min" }
     Hint { keys: "-  gh", does: "Home: all folders with films. ⇧⌘H as well" }
+    Hint { keys: "c", does: "Compact: a list with the film beside it, or tiles" }
     Hint { keys: "O", does: "Sort" }
     Hint { keys: "r  d", does: "Rename, move to the bin" }
     Hint { keys: "s", does: "Two that are chosen, side by side" }
@@ -143,7 +145,7 @@ pub const HELP: [Hint; 77] = [
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 46] = [
+pub const VERBS: [Verb; 47] = [
     Verb { name: "w", args: "[name] [<25M] [720p] [30fps] [fast] [burn] [silent]", note: "Export" }
     Verb { name: "e", args: "file", note: "Open a film or a folder" }
     Verb { name: "vs", args: "file", note: "Compare with another film" }
@@ -152,6 +154,7 @@ pub const VERBS: [Verb; 46] = [
     Verb { name: "home", args: "", note: "All folders with films" }
     Verb { name: "export", args: "", note: "Export, with everything to choose from" }
     Verb { name: "glass", args: "", note: "What is behind the window shines through" }
+    Verb { name: "compact", args: "", note: "The library as a list, or as tiles" }
     Verb { name: "gif", args: "[name]", note: "Make a GIF" }
     Verb { name: "audio", args: "[name]", note: "Save only the sound" }
     Verb { name: "frame", args: "[name]", note: "Save this picture" }
@@ -231,13 +234,14 @@ fn on_off(b: bool) -> str { if b { "on" } else { "off" } }
 
 /// Something that can be set. With a heading it begins a new part of the list.
 pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
-pub const SETTINGS: [Setting; 14] = [
+pub const SETTINGS: [Setting; 15] = [
     Setting { name: "Theme", note: "Colours for everything but the film", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Glow", note: "A film’s light on what is round it" }
     Setting { name: "Glass", note: "What is behind the window shines through" }
     Setting { name: "Calm", note: "The bars go when nothing is touched" }
     Setting { name: "Tiles", note: "In the library, side by side" }
+    Setting { name: "Compact library", note: "A list, with the film beside it" }
     Setting { name: "Go on where you left off", note: "", head: "Watching" }
     Setting { name: "h and l go", note: "Back, and on" }
     Setting { name: "Play again at the end", note: "" }
@@ -258,13 +262,14 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         3 => (.Some(q.glass), "")
         4 => (.Some(s.hush), "")
         5 => (.None, "${q.tiles + 1}")
-        6 => (.Some(q.resume), "")
-        7 => (.None, "${tenth(q.step)} s")
-        8 => (.Some(q.loop_), "")
-        9 => (.Some(q.skip), "")
-        10 => (.Some(q.looks), "")
-        11 => (.Some(q.words), "")
-        12 => (.None, "${(q.words_size * 100.0).round().to_u64()}%")
+        6 => (.Some(q.compact), "")
+        7 => (.Some(q.resume), "")
+        8 => (.None, "${tenth(q.step)} s")
+        9 => (.Some(q.loop_), "")
+        10 => (.Some(q.skip), "")
+        11 => (.Some(q.looks), "")
+        12 => (.Some(q.words), "")
+        13 => (.None, "${(q.words_size * 100.0).round().to_u64()}%")
         _ => (.Some(s.linked), "")
     }
 }
@@ -537,19 +542,23 @@ pub fn Session.turn_setting(mut s: Session, by: i64) {
         3 => s.set.glass = !s.set.glass
         4 => s.hush = !s.hush
         5 => s.more_tiles(by)
-        6 => s.set.resume = !s.set.resume
-        7 => s.set.step = clampf(s.set.step + by.to_f64(), 1.0, 60.0)
-        8 => s.set.loop_ = !s.set.loop_
-        9 => s.set.skip = !s.set.skip
-        10 => { s.set.looks = !s.set.looks; s.looked = false; if !s.set.looks { s.folders = [] } }
-        11 => { s.set.words = !s.set.words; s.cues_on = s.set.words }
-        12 => s.set.words_size = clampf(s.set.words_size + 0.1 * by.to_f64(), 0.5, 2.5)
-        13 => s.asks.push(.Link(!s.linked))
+        6 => s.lay_out(!s.set.compact)
+        7 => s.set.resume = !s.set.resume
+        8 => s.set.step = clampf(s.set.step + by.to_f64(), 1.0, 60.0)
+        9 => s.set.loop_ = !s.set.loop_
+        10 => s.set.skip = !s.set.skip
+        11 => { s.set.looks = !s.set.looks; s.looked = false; if !s.set.looks { s.folders = [] } }
+        12 => { s.set.words = !s.set.words; s.cues_on = s.set.words }
+        13 => s.set.words_size = clampf(s.set.words_size + 0.1 * by.to_f64(), 0.5, 2.5)
+        14 => s.asks.push(.Link(!s.linked))
         _ => ()
     }
     s.rows = s.set_rows()
     s.rev += 1
 }
+
+/// The library as a list with the film beside it, or as tiles.
+pub fn Session.lay_out(mut s: Session, compact: bool) { s.set.compact = compact; s.rev += 1 }
 
 /// How many tiles stand side by side: more are smaller.
 pub fn Session.more_tiles(mut s: Session, by: i64) { s.set.tiles = std.num.clamp(s.set.tiles.to_i64() + by, 1, 6).to_u64(); s.rev += 1 }
@@ -655,6 +664,12 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
         "cd" | "folder" => { if rest.is_empty() { s.go_home() } else { let d = s.expand(rest); s.go_folder(if d.len() > 1 && d.ends_with("/") { d[..d.len() - 1].clone() } else { d }) }; return }
         "home" => { s.go_home(); return }
         "glass" => { s.set.glass = !s.set.glass; return }
+        "compact" => {
+            s.lay_out(!s.set.compact)
+            // Where the library isn't seen, it says so.
+            if s.homed || s.open && !(s.mode is .Library) && !(s.under is .Library) { s.say(if s.set.compact { "The library is a compact list" } else { "The library is tiles" }) }
+            return
+        }
         "sort" => { for w in ORDERS { if w == rest { s.shelf.order = w.clone(); s.shelf.arrange(); return } }; s.ask_rack(.Orders); return }
         "argdo" => { let all = s.shelf.these(); if all.len() == 0 { s.warn("Choose some films in the library first") } else { s.asks.push(.Batch { paths: move all, does: rest }) }; return }
         "set" => { s.set_one(rest); return }
@@ -771,6 +786,7 @@ fn Session.set_one(mut s: Session, rest: str) {
         "calm" => s.hush = on
         "glass" => s.set.glass = on
         "looks" => s.set.looks = on
+        "compact" => s.set.compact = on
         "tiles" => s.set.tiles = std.num.clamp(n.to_i64() - 1, 1, 6).to_u64()
         "welcomed" => s.welcomed = on
         "volume" => { s.volume = clampf(n / 100.0, 0.0, 1.0); s.asks.push(.Loud) }
@@ -814,7 +830,7 @@ pub fn Session.write_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let q = s.set
     let _ = (try std.sys.Fs.make_dir_all(s.store)).ok()
-    let text = "sort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset glass ${on_off(q.glass)}\nset looks ${on_off(q.looks)}\nset tiles ${q.tiles + 1}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
+    let text = "sort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset glass ${on_off(q.glass)}\nset looks ${on_off(q.looks)}\nset tiles ${q.tiles + 1}\nset compact ${on_off(q.compact)}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
     if !s.last_path.is_empty() { text.push("last ${s.last_path}\n") }
     for f in s.recent { text.push("folder $f\n") }
     let _ = (try std.sys.Fs.write_atomic("${s.store}/state", text)).ok()

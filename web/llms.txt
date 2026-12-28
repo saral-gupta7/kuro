@@ -1,8 +1,8 @@
 # Kuro
 
-> Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 24 MB app. Free to download.
+> Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 25 MB app. Free to download.
 
-Kuro 0.3.0 runs on Macs with Apple silicon and macOS 15 or later. The download is 15 MB. It never goes online.
+Kuro 0.4.0 runs on Macs with Apple silicon and macOS 15 or later. The download is 15 MB, and the installed app 25 MB. It never goes online.
 
 - [Website](https://kuro.srlgpta.xyz/): what it does, its keys, memory measurements, questions
 - [Download](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg): disk image for Apple silicon
@@ -10,6 +10,7 @@ Kuro 0.3.0 runs on Macs with Apple silicon and macOS 15 or later. The download i
 ## What it does
 
 - Home (`gh`): Your films are already there. Folders with films in them, found for you. Type a name or a path for any other.
+- Compact library (`c`): Tiles, or a list with a large picture of the film and its facts beside it.
 - Precise (`t`): One picture at a time. Or any step up to ten minutes. 120G goes to picture 120.
 - Cut (`v`): The scenes are found for you. dd takes one out, u brings it back. One line removes every silence.
 - Colour (`K`): A little more warmth. Exposure, contrast, saturation, and a few good filters.
@@ -33,6 +34,7 @@ Medians of three runs on an M2 Pro with 16 GB, December 2026, against mpv 0.42 w
 - `H L`: One picture back, or on
 - `w b`: Next scene, the one before
 - `/`: The films in this folder
+- `c`: Tiles, or a compact list
 - `g/`: Search what is said
 - `f m`: Fill the screen, mute
 - `dd`: Cut this scene
@@ -54,7 +56,7 @@ Medians of three runs on an M2 Pro with 16 GB, December 2026, against mpv 0.42 w
 
 ### What is Kuro?
 
-Kuro is a video player and editor for the Mac, worked from the keyboard with Vim’s keys. It plays a film, cuts it, colours it, changes its speed and exports it, in one app of 24 MB. The name is Japanese for black.
+Kuro is a video player and editor for the Mac, worked from the keyboard with Vim’s keys. It plays a film, cuts it, colours it, changes its speed and exports it, in one app of 25 MB. The name is Japanese for black.
 
 ### Is Kuro free?
 

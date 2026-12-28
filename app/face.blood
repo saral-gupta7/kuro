@@ -68,7 +68,7 @@ pub struct Piece {
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Play, Line, Loud, Go(u64), Tool(u64), Key(u32), Pace, Dial, Strip, Fine, Stride(u64), Slide(u64), Look(u64), Row(u64), Tile(u64), Set(u64), Less(u64), More(u64), Size(u64), Dress(u64), Yes, No, Card, Skip, Stop, Outside, Pick, Last }
+pub enum Hit { Play, Line, Loud, Go(u64), Tool(u64), Key(u32), Pace, Dial, Strip, Fine, Stride(u64), Slide(u64), Look(u64), Row(u64), Tile(u64), Lay(u64), Set(u64), Less(u64), More(u64), Size(u64), Dress(u64), Yes, No, Card, Skip, Stop, Outside, Pick, Last }
 @derive(Copy)
 pub struct Zone { pub at: Box4, pub hit: Hit, pub layer: u64 }
 
@@ -173,6 +173,10 @@ pub struct Face {
     lib_of: u64 = 0
     lib_dir: str = ""
     pub lib_all: f64 = 0.0
+    /// The film whose large picture is wanted beside the list, and what the choice has rested on since when.
+    pub large: Option<(str, f64, u64)> = .None
+    rest_of: str = ""
+    rest_since: u64 = 0
     /// The film beside this one.
     pub other: Option<kuro.Facts> = .None
     /// The painting of the theme for the first page, and small ones of all of them for the list.
@@ -502,6 +506,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     f.wants.clear()
     f.runs.clear()
     f.tiles.clear()
+    f.large = .None
     f.peeks.clear()
     f.more = false
     f.turns += 1
@@ -715,6 +720,22 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let right = f.w - 8.0
     let goes: Vec<u64> = if home { [4, 2] } else if lib { [4, 2, 5, 1] } else { [4, 3, 2, 1] }
     for i in goes { if f.w > 560.0 || i == 4 || i == 1 { right -= 30.0; f.go(mut sh, right, i); right -= 2.0 } }
+    if lib && !home && f.w > 560.0 {
+        // Tiles, or a list.
+        right -= 74.0
+        let all = box(right, mid - 14.0, 62.0, 28.0)
+        let at = if f.s.set.compact { 1.0 } else { 0.0 }
+        f.fill(all, Fill { tint: kuro.mix(on, th.text, 0.06), corner: 8.0 })
+        f.slide_fill("kind", box(all.x + 2.0 + 29.0 * at, all.y + 2.0, 29.0, 24.0), Fill { tint: kuro.mix(on, th.text, 0.14), corner: 6.0 })
+        for k in 0..2u64 {
+            let b = box(all.x + 2.0 + 29.0 * k.to_f64(), all.y + 2.0, 29.0, 24.0)
+            let over = f.hover(b)
+            f.icon(mut sh, if k == 0 { "sheet" } else { "details" }, box(b.x + 7.0, b.y + 4.5, 15.0, 15.0), if over || f.s.set.compact == (k == 1) { th.strong } else { kuro.mix(on, th.text, 0.6) })
+            f.zone(b, .Lay(k))
+            if over { f.tip(sh, b.x + 14.0, HEAD + 4.0, if k == 0 { "Tiles" } else { "Compact" }, "c") }
+        }
+        right -= 8.0
+    }
     if lib && !home && f.w > 640.0 {
         right -= 30.0
         let b = box(right, (HEAD - 28.0) * 0.5, 30.0, 28.0)
@@ -731,6 +752,8 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     if lib {
         let t = if n == 0 { "No films" } else if n == 1 { "1 film" } else { "$n films" }
         if !f.s.shelf.sift.is_empty() { t = "$n with “${f.s.shelf.sift}”" }
+        // The list has no bar at the foot that says it.
+        if f.s.set.compact { let k = 0u64; for q in f.s.shelf.all { if q.picked { k += 1 } }; if k > 0 { t = "$t, $k chosen" } }
         let (name, q) = cut_name(sh, folder, right - x - 120.0, 13.0, BOLD)
         x += f.words(sh, x, mid, q + 2.0, name, 13.0, BOLD, th.strong)
         let _ = f.words(sh, x + 11.0, mid, right - x - 11.0, t, 12.0, SANS, kuro.mix(on, th.text, 0.6))
