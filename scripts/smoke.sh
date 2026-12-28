@@ -34,11 +34,13 @@ makes() {
 [ "$(ls "$what/Contents/Resources/art" | grep -c jpg)" = 29 ] && [ "$(ls "$what/Contents/Resources/fonts" | grep -c ttf)" = 5 ] && good "paintings and letters are packed" || fail "paintings and letters are packed" ""
 for f in "$p"/*.*; do case "$f" in *.txt|*.srt) ;; *) try "open ${f##*/}" "$f" --keys 'll' ;; esac; done
 try "the folder as tiles" "$p"
-try "search and sort" "$p" --keys '/mkv~O'
-try "two side by side" "$p" --keys 'mlms'
+try "search and sort" "$p" --keys $'/mkv\tO'
+try "two side by side" "$p" --keys 'xlxs'
 for t in kuro arrakis railway hollow construct; do try "theme $t" "$p/talk.mkv" --theme "$t" --keys 'v'; done
+try "home" --keys ''
+try "a folder by its path" --keys "$p~"
 try "the themes" "$p/talk.mkv" --keys ':theme~'
-for k in t tjj3l t2Gi9God gs 'gs100~' 'gs0.05~' '9>' v K : '?' S A i ! - '/shepherd~' 'www' 'dd' 'zi'; do try "keys $k" "$p/talk.mkv" --keys "$k"; done
+for k in t tjj3l t2Gi9God gs 'gs100~' 'gs0.05~' '9>' v K : '?' S A i ! - 'g/shepherd~' '/' 'gx' 'gh' f F m ':' ':glass~' 'www' 'dd' 'zi'; do try "keys $k" "$p/talk.mkv" --keys "$k"; done
 
 makes "copied as it is"      h264.mp4   ':w a.mp4~'                 a.mp4   'h264.*1280x720'
 makes "trimmed"              h264.mp4   ':2~d$:w b.mp4~'            b.mp4   '00:00:02\.0'
@@ -52,12 +54,13 @@ makes "a GIF"                scenes.mp4 ':w i.gif~'                 i.gif   'gif
 for k in m4a wav flac; do makes "only the sound, .$k" talk.mkv ":w j.$k~" "j.$k" 'Audio'; done
 makes "webm to mp4"          vp9.webm   ':w k.mp4~'                 k.mp4   'h264.*bt709'
 makes "twice as fast"        h264.mp4   ':speed 2~:w l.mp4~'        l.mp4   '00:00:03\.0'
+makes "exported from the card" h264.mp4 'gx~'                 'h264 copy.mp4' 'h264.*1280x720'
 makes "with a filter"        h264.mp4   ':filter noir~:w m.mp4~'    m.mp4   'h264'
 
 mkdir "$p/many"; cp "$p/h264.mp4" "$p/mpeg4.avi" "$p/many/"
 run "$p/many" --keys 'a:argdo w .mov 360p~'
 if [ -s "$p/many/h264.mov" ] && [ -s "$p/many/mpeg4.mov" ]; then good "many at once"; else fail "many at once" "$(ls "$p/many")"; fi
-run "$p/many" --keys 'mlm~:w joined.mp4~'
+run "$p/many" --keys 'xlx~:w joined.mp4~'
 [ -s "$p/many/joined.mp4" ] && good "joined" || fail "joined" "$(ls "$p/many")"
 rm -rf "$p/many"
 if (cd "$p" && shasum *) | diff - "$work/before" >"$work/diff"; then good "no film was touched, and nothing was left behind"; else fail "no film was touched" "$(cat "$work/diff")"; fi
@@ -72,5 +75,5 @@ HOME="$work" "$app" --hidden --for 14 "$p/h264.mp4" >/dev/null 2>&1 & open=$!
 sleep 3
 HOME="$work" "$work/bin/kuro" --hidden "$work/other/talk.mkv" || bad=1
 wait $open 2>/dev/null
-if grep -qs "^folder $work/other" "$work/state/kuro/state"; then good "kuro hands a film to the window that is open"; else fail "kuro hands a film to the window that is open" "$(cat "$work/state/kuro/state" 2>&1)"; fi
+if grep -qs "^last $work/other" "$work/state/kuro/state"; then good "kuro hands a film to the window that is open"; else fail "kuro hands a film to the window that is open" "$(cat "$work/state/kuro/state" 2>&1)"; fi
 exit $bad

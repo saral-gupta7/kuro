@@ -5,20 +5,22 @@ namespace kuro
 /// waits for more.
 pub struct Action { pub name: str, pub keys: str, pub does: str }
 
-pub const ACTIONS: [Action; 47] = [
+pub const ACTIONS: [Action; 50] = [
     Action { name: "Edit", keys: "v", does: "v" }
     Action { name: "Colour", keys: "K", does: "K" }
-    Action { name: "Library", keys: "-", does: "-" }
+    Action { name: "All films here", keys: "-", does: "-" }
+    Action { name: "Home", keys: "⇧⌘H", does: ":home" }
+    Action { name: "Find a film here", keys: "/", does: "/" }
     Action { name: "Remove silences", keys: ":g/silence/d", does: ":g/silence/d" }
-    Action { name: "Export…", keys: ":w", does: ":w " }
+    Action { name: "Export…", keys: "gx", does: "gx" }
     Action { name: "Compare files…", keys: ":vs", does: ":vs " }
-    Action { name: "Search what is said", keys: "/", does: "/" }
+    Action { name: "Search what is said", keys: "g/", does: "g/" }
     Action { name: "Open a file", keys: "o", does: "o" }
     Action { name: "Undo", keys: "u", does: ":undo" }
     Action { name: "Redo", keys: "^R", does: ":redo" }
     Action { name: "Take all changes back", keys: ":reset", does: ":reset" }
     Action { name: "Turn right", keys: "r", does: "r" }
-    Action { name: "Mirror", keys: "f", does: "f" }
+    Action { name: "Mirror", keys: "F", does: "F" }
     Action { name: "Crop…", keys: ":crop", does: ":crop " }
     Action { name: "Filters", keys: "!", does: ":filter " }
     Action { name: "Before and after", keys: "\\", does: "\\" }
@@ -44,11 +46,12 @@ pub const ACTIONS: [Action; 47] = [
     Action { name: "Copy its colours and shape", keys: "gy", does: "gy" }
     Action { name: "Paste colours and shape", keys: "gp", does: "gp" }
     Action { name: "Facts about the file", keys: "i", does: "i" }
-    Action { name: "Full screen", keys: "F", does: "F" }
-    Action { name: "Nothing but the picture", keys: "⌘.", does: ":hush" }
+    Action { name: "Fill the screen", keys: "f", does: "f" }
+    Action { name: "Mute", keys: "m", does: "m" }
+    Action { name: "Calm", keys: "⌘.", does: ":hush" }
+    Action { name: "Glass", keys: "⌘G", does: ":glass" }
     Action { name: "Show it in the Finder", keys: "O", does: "O" }
     Action { name: "Next film in the folder", keys: "J", does: "J" }
-    Action { name: "Another folder…", keys: ":cd", does: ":cd " }
     Action { name: "Settings", keys: "⌘,", does: ":settings" }
     Action { name: "Every key", keys: "?", does: ":help" }
     Action { name: "The welcome", keys: ":welcome", does: ":welcome" }
@@ -58,7 +61,7 @@ pub const ACTIONS: [Action; 47] = [
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line without keys is a heading.
-pub const HELP: [Hint; 72] = [
+pub const HELP: [Hint; 77] = [
     Hint { keys: "", does: "Watch" }
     Hint { keys: "Space", does: "Play, or rest" }
     Hint { keys: "h  l", does: "Five seconds back, or on" }
@@ -70,12 +73,15 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "j  k", does: "Softer, louder. Scrolling does it too" }
     Hint { keys: "<  >", does: "Slower, faster. [ and ] in fine steps" }
     Hint { keys: "gs  g=", does: "The dial, normal speed and back" }
-    Hint { keys: "ma  'a", does: "Remember a place, go back to it" }
-    Hint { keys: "/  n  N", does: "Search what is said, go through it" }
+    Hint { keys: "Ma  'a", does: "Remember a place, go back to it" }
+    Hint { keys: "/", does: "The films in this folder" }
+    Hint { keys: "g/  n  N", does: "Search what is said, go through it" }
     Hint { keys: "S  A", does: "Subtitles, sound tracks" }
     Hint { keys: "zi  zo  zz", does: "Closer, further, all of it" }
     Hint { keys: "s  yit", does: "Save this picture, copy the words in it" }
-    Hint { keys: "J  F  i", does: "Next film, full screen, facts" }
+    Hint { keys: "f  m", does: "Fill the screen, mute" }
+    Hint { keys: "J  i", does: "Next film, facts" }
+    Hint { keys: "⌘.  ⌘G", does: "Calm: the bars go by themselves. Glass" }
     Hint { keys: "", does: "Speed" }
     Hint { keys: "2.5  Enter", does: "Any speed from 0.05 to 100" }
     Hint { keys: "h  l", does: "Fine steps. H and L are large ones" }
@@ -97,7 +103,7 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "\"ay  \"ap", does: "Keep it under a name" }
     Hint { keys: "u  ^R  .", does: "Undo, redo, the same again" }
     Hint { keys: "qa  q  @a", does: "Record keys, stop, play them" }
-    Hint { keys: "r  f", does: "Turn, mirror" }
+    Hint { keys: "r  F", does: "Turn, mirror" }
     Hint { keys: "=", does: "Level the sound" }
     Hint { keys: "!", does: "Filters" }
     Hint { keys: "\\", does: "Before and after, with a line to pull" }
@@ -119,15 +125,17 @@ pub const HELP: [Hint; 72] = [
     Hint { keys: "t", does: "The next filter" }
     Hint { keys: "", does: "Library" }
     Hint { keys: "Enter", does: "Play it, or join those chosen" }
-    Hint { keys: "m  a", does: "Choose it, choose all" }
-    Hint { keys: "/", does: "Search: a name, mkv, 4k, 2024, >10min, <500mb" }
-    Hint { keys: "O  -", does: "Sort, the folder above" }
+    Hint { keys: "x  a", does: "Choose it, choose all" }
+    Hint { keys: "/", does: "Find: a name, mkv, 4k, >10min" }
+    Hint { keys: "-  gh", does: "Home: all folders with films. ⇧⌘H as well" }
+    Hint { keys: "O", does: "Sort" }
     Hint { keys: "r  d", does: "Rename, move to the bin" }
     Hint { keys: "s", does: "Two that are chosen, side by side" }
     Hint { keys: "", does: "Commands" }
-    Hint { keys: ":w a.mp4 <25M", does: "Export. Add 720p, 30fps, fast, burn or silent" }
+    Hint { keys: "gx", does: "Export, with everything to choose from" }
+    Hint { keys: ":w a.mp4 <25M", does: "Export at once. Also 720p, 30fps, silent" }
     Hint { keys: ":g/silence/d", does: "Take out every silence" }
-    Hint { keys: ":g/word/d", does: "Take out every line with a word. :v keeps only those" }
+    Hint { keys: ":g/word/d", does: "Take out lines with a word. :v keeps them" }
     Hint { keys: ":argdo w .mp4", does: "Do it to all that are chosen" }
     Hint { keys: ":1:30  :120f", does: "Go to a time, or a picture" }
     Hint { keys: ":", does: "Everything there is to do" }
@@ -135,12 +143,15 @@ pub const HELP: [Hint; 72] = [
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 43] = [
+pub const VERBS: [Verb; 46] = [
     Verb { name: "w", args: "[name] [<25M] [720p] [30fps] [fast] [burn] [silent]", note: "Export" }
     Verb { name: "e", args: "file", note: "Open a film or a folder" }
     Verb { name: "vs", args: "file", note: "Compare with another film" }
     Verb { name: "only", args: "", note: "Stop comparing" }
-    Verb { name: "cd", args: "folder", note: "Another folder" }
+    Verb { name: "cd", args: "folder", note: "The films in a folder" }
+    Verb { name: "home", args: "", note: "All folders with films" }
+    Verb { name: "export", args: "", note: "Export, with everything to choose from" }
+    Verb { name: "glass", args: "", note: "What is behind the window shines through" }
     Verb { name: "gif", args: "[name]", note: "Make a GIF" }
     Verb { name: "audio", args: "[name]", note: "Save only the sound" }
     Verb { name: "frame", args: "[name]", note: "Save this picture" }
@@ -174,7 +185,7 @@ pub const VERBS: [Verb; 43] = [
     Verb { name: "set", args: "name value", note: "A setting" }
     Verb { name: "map", args: "key keys", note: "Give a key something else to do" }
     Verb { name: "settings", args: "", note: "How Kuro behaves" }
-    Verb { name: "hush", args: "", note: "Nothing but the picture" }
+    Verb { name: "hush", args: "", note: "Calm: the bars go by themselves" }
     Verb { name: "help", args: "", note: "Every key" }
     Verb { name: "stop", args: "", note: "Stop what is being made" }
     Verb { name: "q", args: "", note: "Close the film" }
@@ -186,7 +197,7 @@ const SHAPES: [str; 7] = ["16:9", "9:16", "1:1", "4:3", "4:5", "21:9", "off"]
 
 /// Opens the list, with something typed already.
 pub fn Session.ask_menu(mut s: Session, text: str) needs { std.sys.Fs } {
-    if !(s.mode is .Menu | .Search | .Help | .Sure | .Rename) { s.under = s.mode }
+    if !(s.mode is .Menu | .Search | .Help | .Sure | .Rename | .Export) { s.under = s.mode }
     s.mode = .Menu
     s.reach = 0
     s.rack = .Actions
@@ -220,16 +231,18 @@ fn on_off(b: bool) -> str { if b { "on" } else { "off" } }
 
 /// Something that can be set. With a heading it begins a new part of the list.
 pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
-pub const SETTINGS: [Setting; 12] = [
+pub const SETTINGS: [Setting; 14] = [
     Setting { name: "Theme", note: "Colours for everything but the film", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Glow", note: "A film’s light on what is round it" }
-    Setting { name: "Calm", note: "No bars, nothing but the film" }
+    Setting { name: "Glass", note: "What is behind the window shines through" }
+    Setting { name: "Calm", note: "The bars go when nothing is touched" }
     Setting { name: "Tiles", note: "In the library, side by side" }
     Setting { name: "Go on where you left off", note: "", head: "Watching" }
     Setting { name: "h and l go", note: "Back, and on" }
     Setting { name: "Play again at the end", note: "" }
     Setting { name: "Skip intros", note: "When chapters say where they are" }
+    Setting { name: "Look for films", note: "In Movies, Downloads, Desktop and Documents" }
     Setting { name: "Subtitles", note: "Shown when there are any", head: "Words" }
     Setting { name: "Size of subtitles", note: "" }
     Setting { name: "Command line tool", note: "Type kuro to open films from there", head: "Terminal" }
@@ -242,14 +255,16 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         0 => (.None, THEMES[q.theme].name.clone())
         1 => (.Some(q.moves), "")
         2 => (.Some(q.glows), "")
-        3 => (.Some(s.hush), "")
-        4 => (.None, "${q.tiles + 1}")
-        5 => (.Some(q.resume), "")
-        6 => (.None, "${tenth(q.step)} s")
-        7 => (.Some(q.loop_), "")
-        8 => (.Some(q.skip), "")
-        9 => (.Some(q.words), "")
-        10 => (.None, "${(q.words_size * 100.0).round().to_u64()}%")
+        3 => (.Some(q.glass), "")
+        4 => (.Some(s.hush), "")
+        5 => (.None, "${q.tiles + 1}")
+        6 => (.Some(q.resume), "")
+        7 => (.None, "${tenth(q.step)} s")
+        8 => (.Some(q.loop_), "")
+        9 => (.Some(q.skip), "")
+        10 => (.Some(q.looks), "")
+        11 => (.Some(q.words), "")
+        12 => (.None, "${(q.words_size * 100.0).round().to_u64()}%")
         _ => (.Some(s.linked), "")
     }
 }
@@ -277,7 +292,6 @@ pub fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
     s.rev += 1
     let t = s.line.text.clone()
     if s.mode is .Search {
-        if s.under is .Library { s.shelf.sift = t; s.shelf.arrange(); return }
         s.want = t.clone()
         let all = s.cues_now()
         let out: Vec<Row> = []
@@ -290,6 +304,8 @@ pub fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
     let out: Vec<Row> = match s.rack {
         .Settings => s.set_rows()
         .Themes => theme_rows(t)
+        .Films => { if s.under is .Library { s.shelf.sift = t.clone(); s.shelf.arrange() }; s.film_rows(t) }
+        .Folders => s.folder_rows(t)
         .Orders => { let o: Vec<Row> = []; for w in ORDERS { o.push(Row { label: capital(w), does: ":sort $w" }) }; o }
         .Looks => looks_rows("")
         .Sounds => {
@@ -305,7 +321,7 @@ pub fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
         }
         .Actions => s.offers(t)
     }
-    if !(s.rack is .Actions | .Themes) && !t.is_empty() {
+    if !(s.rack is .Actions | .Themes | .Films | .Folders) && !t.is_empty() {
         let kept: Vec<Row> = []
         for r in out { if r.label.lower().contains(t.lower()) { kept.push(r.clone()) } }
         out = move kept
@@ -313,6 +329,15 @@ pub fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
     s.rows = move out
     if s.row >= s.rows.len() { s.row = 0 }
     if s.rack is .Themes && !t.is_empty() { s.rest_on(0) }
+}
+
+/// The films of this folder that fit what was typed.
+fn Session.film_rows(s: Session, t: str) -> Vec<Row> {
+    let l = Shelf { all: s.shelf.all.clone(), sift: t.clone(), order: s.shelf.order.clone() }
+    l.arrange()
+    let out: Vec<Row> = []
+    for i in l.shown { let f = l.all[i]; out.push(Row { label: f.name.clone(), note: if f.known && f.dur > 0.0 { clock(f.dur) } else { "" }, does: f.path.clone(), at: i }) }
+    out
 }
 
 fn capital(w: str) -> str { if w.is_empty() { "" } else { "${w[..1].upper()}${w[1..]}" } }
@@ -340,7 +365,7 @@ fn Session.offers(s: Session, text: str) -> Vec<Row> needs { std.sys.Fs } {
             "sort" => for w in ORDERS { if w.starts_with(rest) { out.push(Row { label: w.clone(), does: ":sort $w" }) } }
             "theme" | "colorscheme" => return theme_rows(rest)
             "speed" | "pace" => for w in ["0.1", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2", "4", "8", "16", "50"] { if w.starts_with(rest) { out.push(Row { label: "$w×", does: ":$verb $w" }) } }
-            "e" | "vs" | "sub" | "cd" => return s.files_for(verb, rest)
+            "e" | "vs" | "sub" => return s.files_for(verb, rest)
             "w" | "gif" | "audio" | "argdo" => {
                 if read_wish(if verb == "argdo" { "" } else { rest }) is .Err(e) { return [Row { label: e.clone() }] }
                 out.push(Row { label: s.promise(verb, rest), does: ":$t" })
@@ -394,7 +419,7 @@ fn Session.files_for(s: Session, verb: str, rest: str) -> Vec<Row> needs { std.s
         let folder = f.kind is .Dir
         if f.name.starts_with(".") || out.len() >= 200 || !f.name.lower().contains(stem) { continue }
         let k = kind_of(f.name)
-        if !folder && !(if verb == "sub" { k == "srt" || k == "vtt" || k == "ass" || k == "ssa" } else { verb != "cd" && is_film(f.name) }) { continue }
+        if !folder && !(if verb == "sub" { k == "srt" || k == "vtt" || k == "ass" || k == "ssa" } else { is_film(f.name) }) { continue }
         out.push(Row { label: if folder { "${f.name}/" } else { f.name.clone() }, does: ":$verb $dir${f.name}${if folder { "/" } else { "" }}" })
     }
     out
@@ -403,13 +428,14 @@ fn Session.files_for(s: Session, verb: str, rest: str) -> Vec<Row> needs { std.s
 /// Keys while something is being typed.
 fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs } {
     if k.ch == ESC || k.ctrl && k.ch == 'c' {
-        if s.mode is .Search && s.under is .Library { s.shelf.sift = ""; s.shelf.arrange() }
+        if s.mode is .Menu && s.rack is .Films && s.under is .Library { s.shelf.sift = ""; s.shelf.arrange() }
+        if s.mode is .Menu && s.rack is .Folders { s.leave_home(); return }
         if s.mode is .Menu && s.rack is .Themes { s.set.theme = s.theme_was }
         s.mode = s.under
         s.part = .None
         return
     }
-    if k.ch == RUBOUT && s.line.text.is_empty() && !(s.mode is .Rename) && !(s.mode is .Menu && s.rack is .Themes) { s.mode = s.under; s.part = .None; return }
+    if k.ch == RUBOUT && s.line.text.is_empty() && !(s.mode is .Rename) && !(s.mode is .Menu && s.rack is .Themes | .Folders) { s.mode = s.under; s.part = .None; return }
     if s.mode is .Rename {
         if k.ch == ENTER {
             let to = s.line.text.trim()
@@ -422,10 +448,14 @@ fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs } {
     }
     let down = k.ch == DOWN || k.ctrl && (k.ch == 'n' || k.ch == 'j')
     let up = k.ch == UP || k.ctrl && (k.ch == 'p' || k.ch == 'k')
-    if s.mode is .Search && s.under is .Library {
-        if k.ch == ENTER { s.mode = .Library; s.shelf.at = 0; return }
-        if s.line.key(k) { s.typed_more() }
-        return
+    // The films that fit stay as tiles.
+    if k.ch == TAB && s.mode is .Menu && s.rack is .Films && s.under is .Library { s.mode = .Library; return }
+    if s.mode is .Menu && s.rack is .Folders {
+        let by: i64 = if down { s.cols.to_i64() } else if up { 0 - s.cols.to_i64() } else if k.ch == RIGHT && s.line.at >= s.line.text.len() || k.ch == TAB && !s.is_path() { 1 } else if k.ch == LEFT && s.row > 0 && s.line.at >= s.line.text.len() || k.ch == BACK_TAB { -1 } else { 0 }
+        if by != 0 { let to = s.row.to_i64() + by; if to >= 0 && to < s.rows.len().to_i64() { s.rest_on(to.to_u64()) }; return }
+        if k.ch == TAB { if s.row < s.rows.len() { s.line = Line.of("${s.short(s.rows[s.row].does)}/"); s.row = 0; s.typed_more() }; return }
+        if k.ch == ':' && s.line.text.is_empty() { s.mode = .Library; s.ask_menu(""); return }
+        if k.ch == '?' && s.line.text.is_empty() { s.mode = .Library; s.under = .Library; s.mode = .Help; s.help_at = 0; return }
     }
     if s.mode is .Menu && s.rack is .Themes && (down || up || k.ch == LEFT || k.ch == RIGHT || k.ch == TAB || k.ch == BACK_TAB) {
         let by = if down { s.cols.to_i64() } else if up { 0 - s.cols.to_i64() } else if k.ch == RIGHT || k.ch == TAB { 1 } else { -1 }
@@ -469,12 +499,23 @@ pub fn Session.take_row(mut s: Session) needs { std.sys.Fs } {
         if had { s.go(at, true) } else if s.cues.len() == 0 { s.say("This film has no subtitles to search. :sub loads some") } else { s.say("Nobody says that") }
         return
     }
+    if s.rack is .Folders { s.take_folder(); return }
+    if s.rack is .Films {
+        if s.row >= s.rows.len() { return }
+        let p = s.rows[s.row].does.clone()
+        s.mode = s.under
+        if s.under is .Library { s.shelf.sift = ""; s.shelf.arrange() }
+        for i in 0..s.shelf.shown.len() { if s.shelf.all[s.shelf.shown[i]].path == p { s.shelf.at = i } }
+        if s.open && p == s.facts.path { s.mode = .Watch } else { s.asks.push(.Open([p])) }
+        return
+    }
     let typed = s.line.text.clone()
     let does = if s.row < s.rows.len() { s.rows[s.row].does.clone() } else { ":$typed" }
     if does.is_empty() { return }
     if s.rack is .Actions && !typed.trim().is_empty() { s.past.push(typed.clone()) }
     if does.starts_with(":") && does.ends_with(" ") { s.rack = .Actions; s.line = Line.of(does[1..].clone()); s.row = 0; s.typed_more(); return }
-    if does == "/" { s.mode = s.under; s.ask_search(); return }
+    if does == "/" { s.mode = s.under; s.ask_rack(.Films); return }
+    if does == "gx" { s.mode = s.under; s.ask_export(); return }
     // A folder is gone into, not taken.
     if does.starts_with(":e ") && does.ends_with("/") { s.line = Line.of(does[1..].clone()); s.row = 0; s.typed_more(); return }
     s.mode = s.under
@@ -493,15 +534,17 @@ pub fn Session.turn_setting(mut s: Session, by: i64) {
         0 => s.set.theme = ((s.set.theme.to_i64() + by + n) % n).to_u64()
         1 => s.set.moves = !s.set.moves
         2 => s.set.glows = !s.set.glows
-        3 => s.hush = !s.hush
-        4 => s.more_tiles(by)
-        5 => s.set.resume = !s.set.resume
-        6 => s.set.step = clampf(s.set.step + by.to_f64(), 1.0, 60.0)
-        7 => s.set.loop_ = !s.set.loop_
-        8 => s.set.skip = !s.set.skip
-        9 => { s.set.words = !s.set.words; s.cues_on = s.set.words }
-        10 => s.set.words_size = clampf(s.set.words_size + 0.1 * by.to_f64(), 0.5, 2.5)
-        11 => s.asks.push(.Link(!s.linked))
+        3 => s.set.glass = !s.set.glass
+        4 => s.hush = !s.hush
+        5 => s.more_tiles(by)
+        6 => s.set.resume = !s.set.resume
+        7 => s.set.step = clampf(s.set.step + by.to_f64(), 1.0, 60.0)
+        8 => s.set.loop_ = !s.set.loop_
+        9 => s.set.skip = !s.set.skip
+        10 => { s.set.looks = !s.set.looks; s.looked = false; if !s.set.looks { s.folders = [] } }
+        11 => { s.set.words = !s.set.words; s.cues_on = s.set.words }
+        12 => s.set.words_size = clampf(s.set.words_size + 0.1 * by.to_f64(), 0.5, 2.5)
+        13 => s.asks.push(.Link(!s.linked))
         _ => ()
     }
     s.rows = s.set_rows()
@@ -609,7 +652,9 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
     // These need no film.
     match verb {
         "e" | "edit" | "open" => { if rest.is_empty() { s.asks.push(.Pick) } else { s.asks.push(.Open([s.expand(rest)])) }; return }
-        "cd" | "folder" => { s.go_folder(s.expand(rest)); return }
+        "cd" | "folder" => { if rest.is_empty() { s.go_home() } else { let d = s.expand(rest); s.go_folder(if d.len() > 1 && d.ends_with("/") { d[..d.len() - 1].clone() } else { d }) }; return }
+        "home" => { s.go_home(); return }
+        "glass" => { s.set.glass = !s.set.glass; return }
         "sort" => { for w in ORDERS { if w == rest { s.shelf.order = w.clone(); s.shelf.arrange(); return } }; s.ask_rack(.Orders); return }
         "argdo" => { let all = s.shelf.these(); if all.len() == 0 { s.warn("Choose some films in the library first") } else { s.asks.push(.Batch { paths: move all, does: rest }) }; return }
         "set" => { s.set_one(rest); return }
@@ -619,7 +664,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
         "welcome" => { s.asks.push(.Play(false)); s.step_at = 0; s.mode = .Welcome; return }
         "help" | "h" => { s.under = if s.mode is .Menu { s.under } else { s.mode }; s.mode = .Help; s.help_at = 0; return }
         "hush" => { s.hush = !s.hush; return }
-        "full" => { s.asks.push(.Whole); return }
+        "full" | "fill" => { s.asks.push(.Fill); return }
         "stop" => { s.asks.push(.Stop); return }
         "qa" | "quit" | "qa!" => { s.asks.push(.Quit); return }
         "q" | "q!" => { s.asks.push(if s.open { .Close } else { .Quit }); return }
@@ -638,7 +683,8 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
     let at = s.now
     let e = s.edit.clone()
     match verb {
-        "w" | "write" | "export" => s.make(rest, "")
+        "export" => if rest.is_empty() { s.ask_export() } else { s.make(rest, "") }
+        "w" | "write" => s.make(rest, "")
         "wq" | "x" => { s.make(rest, ""); s.asks.push(.Close) }
         "gif" => s.make(rest, ".gif")
         "audio" => s.make(rest, ".m4a")
@@ -723,6 +769,8 @@ fn Session.set_one(mut s: Session, rest: str) {
         "moves" | "animations" => s.set.moves = on
         "glow" => s.set.glows = on
         "calm" => s.hush = on
+        "glass" => s.set.glass = on
+        "looks" => s.set.looks = on
         "tiles" => s.set.tiles = std.num.clamp(n.to_i64() - 1, 1, 6).to_u64()
         "welcomed" => s.welcomed = on
         "volume" => { s.volume = clampf(n / 100.0, 0.0, 1.0); s.asks.push(.Loud) }
@@ -754,19 +802,21 @@ pub fn Session.read_rc(mut s: Session, config: str) needs { std.sys.Fs } {
 pub fn Session.next_found(mut s: Session, on: bool) {
     let all = s.cues_now()
     let hits = find_cues(all, s.want)
-    if hits.len() == 0 { s.say(if s.want.is_empty() { "/ searches what is said" } else { "Nobody says “${s.want}”" }); return }
+    if hits.len() == 0 { s.say(if s.want.is_empty() { "g/ searches what is said" } else { "Nobody says “${s.want}”" }); return }
     let to: f64 = -1.0
     if on { for i in hits { if all[i].from > s.now + 0.05 && to < 0.0 { to = all[i].from } }; if to < 0.0 { to = all[hits[0]].from } }
     else { for i in hits { if all[i].from < s.now - 0.6 { to = all[i].from } }; if to < 0.0 { to = all[hits[hits.len() - 1]].from } }
     s.go(to, true)
 }
 
-/// The settings, and the folder that was open last, for the next time.
+/// The settings, and the folders that were open, for the next time.
 pub fn Session.write_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let q = s.set
     let _ = (try std.sys.Fs.make_dir_all(s.store)).ok()
-    let text = "folder ${s.shelf.dir}\nsort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset tiles ${q.tiles + 1}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
+    let text = "sort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset glass ${on_off(q.glass)}\nset looks ${on_off(q.looks)}\nset tiles ${q.tiles + 1}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
+    if !s.last_path.is_empty() { text.push("last ${s.last_path}\n") }
+    for f in s.recent { text.push("folder $f\n") }
     let _ = (try std.sys.Fs.write_atomic("${s.store}/state", text)).ok()
 }
 
@@ -774,7 +824,8 @@ pub fn Session.read_state(mut s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let text: str = std.text.from_utf8_lossy(std.sys.Fs.read("${s.store}/state") ?? [])
     for l in text.split("\n") {
-        if l.starts_with("folder ") { let d = l[7..].clone(); if !d.is_empty() { let _ = s.shelf.look(d) } }
+        if l.starts_with("folder ") { let d = l[7..].clone(); if !d.is_empty() && !s.recent.contains(d) { s.recent.push(d) } }
+        else if l.starts_with("last ") { s.last_path = l[5..].clone() }
         else if l.starts_with("sort ") { s.shelf.order = l[5..].clone(); s.shelf.arrange() }
         else if l.starts_with("set ") { s.set_one(l[4..]) }
     }

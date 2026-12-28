@@ -32,9 +32,9 @@ test "going about" {
         type_in(mut s, ")"); assert at(s, 5.0)
         type_in(mut s, "("); assert at(s, 1.0)
         type_in(mut s, "}"); assert at(s, 6.0)
-        type_in(mut s, "magg'a"); assert at(s, 6.0)
+        type_in(mut s, "Magg'a"); assert at(s, 6.0)
         type_in(mut s, "9l"); assert at(s, 10.0)
-        type_in(mut s, "/winter<cr>"); assert at(s, 5.0) && s.mode is .Watch
+        type_in(mut s, "g/winter<cr>"); assert at(s, 5.0) && s.mode is .Watch
         type_in(mut s, ":0:04<cr>"); assert at(s, 4.0)
     }
 }
@@ -115,8 +115,8 @@ test "choosing a stretch" {
         type_in(mut s, "u"); assert is_long(s, 10.0)
         type_in(mut s, "t"); assert s.dur() < 4.0
         type_in(mut s, "<esc>u"); assert s.mode is .Watch && is_long(s, 10.0)
-        type_in(mut s, "vc"); assert s.mode is .Menu && s.part is .Some(_)
-        type_in(mut s, "bit.mp4<cr>")
+        type_in(mut s, "vc"); assert s.mode is .Export && s.part is .Some(_)
+        type_in(mut s, ":bit.mp4<cr>")
         if s.asks[s.asks.len() - 1] is .Make { wish, clips } { assert wish.to == "/films/bit.mp4" && clips.len() == 1 && long(clips) < 5.0 } else { assert false }
         assert s.mode is .Edit && s.part is .None
     }
@@ -133,7 +133,7 @@ test "colours by hand" {
         type_in(mut s, "\\"); assert s.wipe is .Some(_)
         type_in(mut s, "<esc>gy"); assert s.wipe is .None
         type_in(mut s, "ugp"); assert s.edit.tone.look == 1
-        type_in(mut s, "r:crop 1:1<cr>f"); assert s.edit.turn == 1 && s.edit.crop.w < 0.6 && s.edit.mirror
+        type_in(mut s, "r:crop 1:1<cr>F"); assert s.edit.turn == 1 && s.edit.crop.w < 0.6 && s.edit.mirror
         type_in(mut s, ":reset<cr>"); assert s.edit.is_plain(10.0)
         type_in(mut s, "u"); assert s.edit.mirror
     }
@@ -150,11 +150,11 @@ test "the list behind the colon" {
         type_in(mut s, "<esc>:nothing at all<cr>"); assert s.bad
         type_in(mut s, ":w<cr>"); assert s.note.starts_with("Nothing was changed")
         s.asks.clear()
-        type_in(mut s, "f:w<cr>")
+        type_in(mut s, "F:w<cr>")
         if s.asks[s.asks.len() - 1] is .Make { wish, .. } { assert wish.to == "/films/walk edited.mp4" } else { assert false }
         type_in(mut s, ":settings<cr>"); assert s.rack is .Settings
         let was = s.set.resume
-        type_in(mut s, "jjjjjl"); assert s.set.resume != was
+        type_in(mut s, "jjjjjjl"); assert s.set.resume != was
         type_in(mut s, "<esc>"); assert s.mode is .Watch
         type_in(mut s, "?"); assert s.mode is .Help
         type_in(mut s, "<esc>"); assert s.mode is .Watch
@@ -183,15 +183,20 @@ test "the library" {
         let n = s.shelf.shown.len()
         assert s.mode is .Library && n >= 16
         for i in 0..n { assert !s.shelf.all[s.shelf.shown[i]].name.ends_with(".srt") }
-        type_in(mut s, "/talk<cr>"); assert s.shelf.shown.len() == 1
-        type_in(mut s, "<cr>"); if s.asks[0] is .Open(all) { assert all[0].ends_with("talk.mkv") } else { assert false }
+        // The compact list: what fits is chosen, or with Tab stays as tiles.
+        type_in(mut s, "/talk"); assert s.mode is .Menu && s.rack is .Films && s.rows.len() == 1
+        type_in(mut s, "<tab>"); assert s.mode is .Library && s.shelf.shown.len() == 1
         type_in(mut s, "<esc>"); assert s.shelf.shown.len() == n
-        type_in(mut s, "ggmm"); assert s.shelf.these().len() == 2
+        type_in(mut s, "/talk<cr>"); if s.asks[0] is .Open(all) { assert all[0].ends_with("talk.mkv") } else { assert false }
+        assert s.shelf.shown.len() == n
+        type_in(mut s, "ggxx"); assert s.shelf.these().len() == 2
         type_in(mut s, ":argdo w .mp4 720p<cr>"); if s.asks[s.asks.len() - 1] is .Batch { paths, does } { assert paths.len() == 2 && does == "w .mp4 720p" } else { assert false }
         type_in(mut s, "d"); assert s.mode is .Sure && s.sure.len() == 2
         type_in(mut s, "n"); assert s.mode is .Library && s.sure.len() == 0
         type_in(mut s, "<esc>GO"); assert s.rack is .Orders
         type_in(mut s, "<down><cr>"); assert s.shelf.order == "newest"
+        // Backspace goes nowhere.
+        type_in(mut s, "<bs>"); assert s.mode is .Library && s.shelf.dir == DIR
     }
     let f = Film { path: "/a", name: "Walk 2024.mkv", size: 600_000_000, known: true, dur: 700.0, w: 3840.0, h: 2160.0, codec: "hevc" }
     assert passes(f, "walk 4k hevc >10min >500mb") && !passes(f, ">20min") && !passes(f, "<500mb") && !passes(f, "1080p") && passes(f, "mkv")
@@ -305,6 +310,71 @@ test "every theme can be read, and is found by its name" {
         type_in(mut s, "<cr>"); assert s.step_at == 1
         let was = s.set.theme
         type_in(mut s, "l"); assert s.set.theme != was
-        type_in(mut s, "<cr><cr>"); assert s.welcomed && s.mode is .Library
+        type_in(mut s, "<cr><cr>"); assert s.welcomed && s.homed && s.rack is .Folders
+    }
+}
+
+
+test "home: folders that were opened, those that were found, and a path" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let t = std.test.TempDir.with_prefix("kuro")?
+        let d = t.path()
+        for p in ["Movies/Trips/Alps", "Movies/Empty", "Code/app"] { let _ = (try std.sys.Fs.make_dir_all("$d/$p")).ok() }
+        for p in ["Movies/one.mp4", "Movies/Trips/Alps/b2.mov", "Movies/Trips/Alps/b10.mov", "Code/app/main.ts"] { let _ = (try std.sys.Fs.write("$d/$p", [1])).ok() }
+        let all = find_folders(d)
+        assert all.len() == 2 && all[1].count == 2 && all[1].cover.ends_with("b2.mov")
+        let s = Session { home: d.clone(), store: "$d/state" }
+        s.go_home()
+        assert s.mode is .Menu && s.homed && s.asks[0] is .Look && s.rows.len() == 0
+        s.folders_found(move all)
+        assert s.rows.len() == 2 && s.rows[1].label == "Alps" && s.rows[1].note == "~/Movies/Trips"
+        type_in(mut s, "alps"); assert s.rows.len() == 1
+        type_in(mut s, "<esc>"); assert s.rows.len() == 2 && s.mode is .Menu
+        // A folder without films of its own shows what is in it; one with some is opened.
+        type_in(mut s, "~/Movies/Tr<cr>"); assert s.line.text == "~/Movies/Trips/" && s.rows.len() == 1
+        type_in(mut s, "<cr>"); assert s.mode is .Library && !s.homed && s.shelf.all.len() == 2
+        assert s.recent.len() == (if fleeting(d) { 0 } else { 1 })
+        type_in(mut s, "-"); assert s.homed && s.rack is .Folders
+        type_in(mut s, "<esc>"); assert s.mode is .Library && !s.homed
+        type_in(mut s, "gh"); assert s.homed
+        // With nothing typed `:` is the line for commands, as everywhere.
+        type_in(mut s, ":"); assert s.mode is .Menu && s.rack is .Actions
+        type_in(mut s, "<esc>gh"); assert s.homed
+        std.test.TempDir.close_quiet(move t)
+    }
+}
+
+test "an export, line by line" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        s.facts.size = 10_000_000
+        s.facts.codec = "h264"
+        type_in(mut s, "gx"); assert s.mode is .Export && s.line.text == "walk copy"
+        assert PLAN_ROWS[s.row] is .Kind
+        type_in(mut s, "jl"); assert s.plan.good == 2
+        // Never larger than it was filmed, nor more pictures.
+        type_in(mut s, "jl"); assert s.plan_wish().tall == 720
+        type_in(mut s, "jl"); assert s.plan_wish().fps == 24.0
+        type_in(mut s, "jllll"); assert s.plan_wish().limit == 50_000_000
+        let (n, secs) = s.plan_weight(); assert n > 100_000 && n <= 50_000_000 && secs == 10.0
+        type_in(mut s, "ihalf<cr>"); assert s.line.text == "walk copyhalf"
+        type_in(mut s, "<cr>"); assert s.mode is .Watch
+        if s.asks[s.asks.len() - 1] is .Make { wish, clips } { assert wish.to == "/films/walk copyhalf.mp4" && wish.tall == 720 && !wish.fast && clips.len() == 1 } else { assert false }
+        // Copied as it is: nothing else can be asked for.
+        type_in(mut s, "gxjh"); type_in(mut s, "h"); assert s.plan.good == 0 && s.plan_wish().fast && !s.plan_has(.Tall)
+        type_in(mut s, "<esc>dw"); type_in(mut s, "gxjhhhh"); assert s.plan.good != 0 || s.edit.clips.len() == 1
+        type_in(mut s, "khh"); 
+        type_in(mut s, "<esc>"); assert s.mode is .Watch && s.part is .None
+    }
+}
+
+test "f fills, m is quiet, and F turns it round" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "f"); assert s.asks[0] is .Fill && !s.edit.mirror
+        type_in(mut s, "m"); assert s.muted
+        type_in(mut s, "m"); assert !s.muted
+        type_in(mut s, "F"); assert s.edit.mirror
+        type_in(mut s, ":glass<cr>"); assert s.set.glass
     }
 }

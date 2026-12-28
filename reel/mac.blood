@@ -64,6 +64,7 @@ pub shareable extern service Mac {
     fn unhold(img: u64) = "CGImageRelease";
     fn space_in(b: u64) -> u64 = "CVImageBufferGetColorSpace";
     fn space(name: u64) -> u64 = "CGColorSpaceCreateWithName";
+    fn leave(code: i32) = "_exit";
     fn canvas(@ptr mut into: [u8], w: u64, h: u64, bits: u64, row: u64, space: u64, how: u32) -> u64 = "CGBitmapContextCreate";
     fn shot(ctx: u64) -> u64 = "CGBitmapContextCreateImage";
     fn lay(ctx: u64, x: f64, y: f64, w: f64, h: f64, img: u64) = "CGContextDrawImage";

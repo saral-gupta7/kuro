@@ -11,13 +11,18 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p dist
 
-"$blood" build kuroapp.main -o "$work/kuro"
+"$blood" build kuroapp.main --opt=s -o "$work/kuro"
 [ -f assets/kuro.icns ] || scripts/icon.sh
 
 app="$work/dmg/Kuro.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/licences"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources/licences"
 cp "$work/kuro" reel/vendor/bin/ffmpeg "$app/Contents/MacOS/"
-strip -x "$app/Contents/MacOS/kuro" "$app/Contents/MacOS/ffmpeg"
+cp reel/vendor/lib/libfilm.dylib "$app/Contents/Frameworks/"
+strip -x "$app/Contents/MacOS/kuro"
+# Both programs look for the library inside the app.
+film="@executable_path/../Frameworks/libfilm.dylib"
+install_name_tool -id "$film" "$app/Contents/Frameworks/libfilm.dylib"
+for p in kuro ffmpeg; do install_name_tool -change "$PWD/reel/vendor/lib/libfilm.dylib" "$film" "$app/Contents/MacOS/$p"; done
 cp assets/kuro.icns "$app/Contents/Resources/kuro.icns"
 install -m 755 assets/kuro "$app/Contents/Resources/kuro"
 cp -R assets/art "$app/Contents/Resources/art"
@@ -73,6 +78,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
+codesign --force --sign "${SIGN_ID:--}" "$app/Contents/Frameworks/libfilm.dylib"
 codesign --force --sign "${SIGN_ID:--}" "$app/Contents/MacOS/ffmpeg"
 codesign --force --sign "${SIGN_ID:--}" "$app"
 codesign --verify --deep --strict "$app"

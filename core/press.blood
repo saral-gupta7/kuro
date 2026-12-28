@@ -21,8 +21,13 @@ pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs } {
             s.sure = []
             s.mode = s.under
         }
+        .Export => s.exporting(k)
     }
+    s.come_home()
 }
+
+/// What was opened from home goes back there.
+pub fn Session.come_home(mut s: Session) needs { std.sys.Fs } { if s.homed && s.mode is .Library { s.go_home() } }
 
 /// Presses several keys as one: for macros, `.` and maps.
 fn Session.replay(mut s: Session, keys: [Key]) needs { std.sys.Fs } {
@@ -106,7 +111,9 @@ fn Session.gathers(mut s: Session, k: Key) -> bool needs { std.sys.Fs } {
 fn Session.after_g(mut s: Session, k: Key) needs { std.sys.Fs } {
     match k.ch {
         'g' => { s.moved(0.0); return }
-        'x' => s.ask_menu("w ")
+        'x' => { s.clear(); s.ask_export(); return }
+        'h' => { s.clear(); s.go_home(); return }
+        '/' => { s.clear(); s.ask_search(); return }
         'y' => { s.carry_look(true) }
         'p' => { s.carry_look(false) }
         'r' => s.asks.push(.Reveal(s.facts.path.clone()))
@@ -197,7 +204,7 @@ fn Session.operate(mut s: Session, a0: f64, b0: f64) needs { std.sys.Fs } {
     match op {
         'd' | 'x' => { s.cut_out(a, b); s.note_change() }
         'y' => { s.put_in_reg(a, b); s.say("Copied ${lasting(b - a)}") }
-        'c' => { s.part = .Some((a, b)); s.ask_menu("w ") }
+        'c' => { s.part = .Some((a, b)); s.ask_export() }
         'v' => s.start_edit(a, b)
         _ => ()
     }
@@ -252,7 +259,7 @@ fn Session.put_in(mut s: Session) {
 
 fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
     if !s.open {
-        match k.ch { ':' | '/' => s.ask_menu(""), '?' => s.mode = .Help, 'o' => s.asks.push(.Pick), _ => s.mode = .Library }
+        match k.ch { ':' => s.ask_menu(""), '?' => s.mode = .Help, 'o' => s.asks.push(.Pick), _ => s.mode = .Library }
         return
     }
     if s.replaying == 0 { s.typed.push(k) }
@@ -318,10 +325,11 @@ fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
         'K' => { s.mode = .Colour }
         '-' => s.go_library()
         ':' => s.ask_menu("")
-        '/' => s.ask_search()
+        '/' => s.ask_rack(.Films)
         'n' => s.next_found(true)
         'N' => s.next_found(false)
-        'm' => { s.wait = .Mark; hold = true }
+        'm' => s.mute()
+        'M' => { s.wait = .Mark; hold = true }
         '\'' | '`' => { s.wait = .Go; hold = true }
         'g' => { s.wait = .G; hold = true }
         'z' => { s.wait = .Z; hold = true }
@@ -330,13 +338,12 @@ fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
         '@' => { s.wait = .Play; hold = true }
         'r' => s.turn_by(s.times())
         'R' => s.turn_by(4 - s.times() % 4)
-        'f' => { let e = s.edit.clone(); e.mirror = !e.mirror; let at = s.now; s.change(move e, at); s.note_change() }
-        'F' | ENTER => if k.ch == ENTER && s.intro() is .Some(_) { s.go(s.intro() ?? 0.0, true) } else { s.asks.push(.Whole) }
+        'F' => { let e = s.edit.clone(); e.mirror = !e.mirror; let at = s.now; s.change(move e, at); s.note_change() }
+        'f' | ENTER => if k.ch == ENTER && s.intro() is .Some(_) { s.go(s.intro() ?? 0.0, true) } else { s.asks.push(.Fill) }
         '\\' => s.toggle_wipe()
         's' => s.asks.push(.Frame(""))
         'S' => s.ask_rack(.Words)
         'A' => s.ask_rack(.Sounds)
-        'M' => { s.muted = !s.muted; s.asks.push(.Loud); s.say(if s.muted { "Muted" } else { "Sound on" }) }
         'i' => s.info = !s.info
         'o' => s.asks.push(.Pick)
         'O' => s.asks.push(.Reveal(s.facts.path.clone()))
@@ -365,6 +372,8 @@ fn Session.stop_tape(mut s: Session) {
     s.say("Recorded.  @${std.text.from_scalar(s.taping)} plays it")
     s.taping = 0
 }
+
+pub fn Session.mute(mut s: Session) { s.muted = !s.muted; s.asks.push(.Loud); s.say(if s.muted { "Muted" } else { "Sound on" }) }
 
 pub fn Session.louder(mut s: Session, by: f64) {
     s.muted = false
@@ -396,12 +405,13 @@ fn Session.beside_film(mut s: Session, by: i64) {
     for i in 0..n { if s.shelf.all[s.shelf.shown[i]].path == s.facts.path { at = i } }
     if at == n { return }
     let i = at.to_i64() + by
-    if i < 0 || i >= n.to_i64() || s.shelf.all[s.shelf.shown[i.to_u64()]].folder { s.say("That was the last one here"); return }
+    if i < 0 || i >= n.to_i64() { s.say("That was the last one here"); return }
     s.shelf.at = i.to_u64()
     s.asks.push(.Open([s.shelf.all[s.shelf.shown[i.to_u64()]].path.clone()]))
 }
 
 fn Session.go_library(mut s: Session) needs { std.sys.Fs } {
+    s.homed = false
     if s.shelf.dir.is_empty() && s.open { let _ = s.shelf.look(std.path.parent(s.facts.path) ?? "/") }
     s.asks.push(.Play(false))
     s.mode = .Library
@@ -500,10 +510,13 @@ fn Session.editing(mut s: Session, k: Key) needs { std.sys.Fs } {
             s.strip_a = 0.0
             s.strip_b = s.dur()
         }
-        'c' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_menu("w ") }
+        'c' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_export() }
         'p' => { s.now = s.sel_a; s.put_in(); s.fit_sel() }
         'u' => { s.step_back(false); s.fit_sel() }
-        ':' | '/' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_menu("") }
+        ':' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_menu("") }
+        '/' => s.ask_rack(.Films)
+        'f' => s.asks.push(.Fill)
+        'm' => s.mute()
         'g' => { s.wait = .G; return }
         '"' => { s.wait = .Reg; return }
         '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
@@ -568,7 +581,10 @@ fn Session.colouring(mut s: Session, k: Key) needs { std.sys.Fs } {
         ' ' => s.asks.push(.Play(!s.playing))
         'u' => s.step_back(false)
         'g' => { s.wait = .G; return }
-        ':' | '/' => s.ask_menu("")
+        ':' => s.ask_menu("")
+        '/' => s.ask_rack(.Films)
+        'f' => s.asks.push(.Fill)
+        'm' => s.mute()
         '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC | 'K' | ENTER | 'q' => { s.mode = .Watch; if s.wipe is .Some(_) { s.wipe = .None; s.asks.push(.Wear) } }
         _ => ()
@@ -596,24 +612,22 @@ fn Session.browsing(mut s: Session, k: Key) needs { std.sys.Fs } {
         'G' | END => s.shelf.move_by(1_000_000)
         HOME => s.shelf.move_by(0 - 1_000_000)
         ENTER | ' ' => s.enter_film()
-        '-' | RUBOUT => {
-            let up: str = std.path.parent(s.shelf.dir) ?? ""
-            let from = s.shelf.dir.clone()
-            if !up.is_empty() { s.go_folder(up); for i in 0..s.shelf.shown.len() { if s.shelf.all[s.shelf.shown[i]].path == from { s.shelf.at = i } } }
-        }
-        'm' | 'x' => { if s.shelf.at < s.shelf.shown.len() { let i = s.shelf.shown[s.shelf.at]; s.shelf.all[i].picked = !s.shelf.all[i].picked; s.shelf.move_by(1) } }
-        'a' => { let on = false; for i in s.shelf.shown { if !s.shelf.all[i].picked && !s.shelf.all[i].folder { on = true } }; for i in s.shelf.shown.clone() { if !s.shelf.all[i].folder { s.shelf.all[i].picked = on } } }
-        '/' => { s.under = .Library; s.mode = .Search; s.line = Line.of(s.shelf.sift.clone()) }
+        '-' => s.go_home()
+        'f' => s.asks.push(.Fill)
+        'm' => s.mute()
+        'x' => { if s.shelf.at < s.shelf.shown.len() { let i = s.shelf.shown[s.shelf.at]; s.shelf.all[i].picked = !s.shelf.all[i].picked; s.shelf.move_by(1) } }
+        'a' => { let on = false; for i in s.shelf.shown { if !s.shelf.all[i].picked { on = true } }; for i in s.shelf.shown.clone() { s.shelf.all[i].picked = on } }
+        '/' => s.ask_rack(.Films)
         ':' => s.ask_menu("")
         'O' => s.ask_rack(.Orders)
         'o' => s.asks.push(.Pick)
-        'r' => if s.shelf.here() is .Some(f) { let name = f.name.clone(); s.under = .Library; s.mode = .Rename; let k = kind_of(name); s.line = Line.of(name); if !k.is_empty() && !f.folder { s.line.at -= k.len() + 1 } }
+        'r' => if s.shelf.here() is .Some(f) { let name = f.name.clone(); s.under = .Library; s.mode = .Rename; let k = kind_of(name); s.line = Line.of(name); if !k.is_empty() { s.line.at -= k.len() + 1 } }
         'd' | DELETE => { let all = s.shelf.these(); if all.len() > 0 { s.sure = move all; s.under = .Library; s.mode = .Sure } }
         'y' => { let all = s.shelf.these(); if all.len() > 0 { let t = ""; for p in all { if !t.is_empty() { t.push("\n") }; t.push(p) }; s.asks.push(.CopyText(t)) } }
         'R' => if s.shelf.here() is .Some(f) { let p = f.path.clone(); s.asks.push(.Reveal(p)) }
-        'v' | 's' => { let all = s.shelf.these(); if all.len() == 2 { s.asks.push(.Open([all[0].clone()])); s.asks.push(.Beside(all[1].clone())) } else { s.say("m chooses two films to compare") } }
+        'v' | 's' => { let all = s.shelf.these(); if all.len() == 2 { s.asks.push(.Open([all[0].clone()])); s.asks.push(.Beside(all[1].clone())) } else { s.say("x chooses two films to compare") } }
         '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
-        ESC => if !s.shelf.sift.is_empty() { s.shelf.sift = ""; s.shelf.arrange() } else if s.shelf.unpick() {} else if s.open { s.mode = .Watch }
+        ESC => if !s.shelf.sift.is_empty() { s.shelf.sift = ""; s.shelf.arrange() } else if s.shelf.unpick() {} else if s.open { s.mode = .Watch } else { s.go_home() }
         _ => ()
     }
     s.clear()
@@ -622,17 +636,15 @@ fn Session.browsing(mut s: Session, k: Key) needs { std.sys.Fs } {
 fn Shelf.unpick(mut l: Shelf) -> bool { let any = false; for f in mut l.all { if f.picked { f.picked = false; any = true } }; any }
 
 fn Session.gathers_g(mut s: Session, k: Key) -> bool needs { std.sys.Fs } {
-    if s.wait is .G { s.wait = .None; if k.ch == 'g' { s.shelf.at = 0 }; s.clear(); return true }
+    if s.wait is .G { s.wait = .None; s.clear(); if k.ch == 'g' { s.shelf.at = 0 } else if k.ch == 'h' { s.go_home() }; return true }
     if k.ch == 'g' && !k.ctrl { s.wait = .G; return true }
     s.gathers(k)
 }
 
 pub fn Session.enter_film(mut s: Session) needs { std.sys.Fs } {
     let p = ""
-    let folder = false
-    if s.shelf.here() is .Some(f) { p = f.path.clone(); folder = f.folder }
+    if s.shelf.here() is .Some(f) { p = f.path.clone() }
     if p.is_empty() { return }
-    if folder { s.go_folder(p); return }
     let all = s.shelf.these()
     // Several that were picked are joined, in the order they stand.
     if all.len() > 1 { let _ = s.shelf.unpick(); s.asks.push(.Open(all)) } else if s.open && p == s.facts.path { s.mode = .Watch } else { s.asks.push(.Open([p])) }
@@ -640,9 +652,12 @@ pub fn Session.enter_film(mut s: Session) needs { std.sys.Fs } {
 
 pub fn Session.go_folder(mut s: Session, dir: str) needs { std.sys.Fs } {
     s.shelf.sift = ""
-    if s.shelf.look(dir) { s.shelf.at = 0; s.mode = .Library } else { s.warn("${std.path.file_name(dir) ?? dir} can’t be opened") }
+    if s.shelf.look(dir) { s.shelf.at = 0; s.mode = .Library; s.homed = false; s.remember(dir); s.know_places() } else { s.warn("${std.path.file_name(dir) ?? dir} can’t be opened") }
     s.rev += 1
 }
+
+/// Has the library know where each film was left.
+pub fn Session.know_places(mut s: Session) needs { std.sys.Fs } { for i in 0..s.shelf.all.len() { s.shelf.all[i].left = s.left_at(s.shelf.all[i].path) } }
 
 fn Session.helping(mut s: Session, k: Key) {
     match k.ch {

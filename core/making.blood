@@ -25,6 +25,12 @@ pub struct Wish {
     /// Subtitles go into the picture.
     pub burn: bool = false
     pub silent: bool = false
+    /// No subtitles at all.
+    pub bare: bool = false
+    /// How much of the bits that look like the film itself.
+    pub good: f64 = 1.0
+    /// HEVC, which is smaller, instead of H.264.
+    pub new_code: bool = false
 }
 
 pub const KINDS: [str; 9] = ["mp4", "mov", "mkv", "gif", "m4a", "wav", "flac", "png", "jpg"]
@@ -193,10 +199,11 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
     line.append_move(["-map_metadata", "0", "-map_chapters", if e.clips.len() == 1 && e.clips[0].from < 0.01 && e.speed == 1.0 && (e.clips[0].to - f.dur).abs() < 0.1 { "0" } else { "-1" }])
     let heard: f64 = if !has_sound { 0.0 } else if w.limit > 0 { clampf(w.limit.to_f64() * 8.0 / secs * 0.12, 32_000.0, 160_000.0) } else { 192_000.0 }
     if !just_sound && kind != "gif" {
-        let rate = seen_rate(vw, vh, if w.fps > 0.0 { w.fps } else { f.fps }, f.deep)
+        let rate = wanted_rate(vw, vh, e, f, w)
         if w.limit > 0 { rate = std.f64.min(rate, std.f64.max((w.limit.to_f64() * 8.0 * 0.955 / secs - heard) * rest, 30_000.0)) }
         let r = "${rate.to_u64()}"
         if f.deep { line.append_move(["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]) }
+        else if w.new_code { line.append_move(["-c:v", "hevc_videotoolbox", "-profile:v", "main", "-pix_fmt", "yuv420p", "-tag:v", "hvc1"]) }
         else { line.append_move(["-c:v", "h264_videotoolbox", "-profile:v", "high", "-pix_fmt", "yuv420p"]) }
         line.append_move(["-b:v", r.clone(), "-maxrate", "${(rate * 1.5).to_u64()}", "-bufsize", "${(rate * 2.0).to_u64()}", "-g", "${even(std.f64.max(f.fps, 12.0) * 2.0)}", "-allow_sw", "1"])
     }
@@ -221,6 +228,16 @@ fn seen_rate(w: u64, h: u64, fps: f64, deep: bool) -> f64 {
     std.f64.max((w * h).to_f64() * f.pow(0.75) * (if deep { 0.38 } else { 0.42 }), 600_000.0)
 }
 
+/// The bits a second a wish comes to, before it has to fit into anything.
+fn wanted_rate(w: u64, h: u64, e: Edit, f: Facts, q: Wish) -> f64 {
+    let rate = seen_rate(w, h, if q.fps > 0.0 { q.fps } else { f.fps }, f.deep)
+    // More than the film itself had shows nothing more. Those that are packed tighter need more once they aren't.
+    let one = f.size > 0 && f.dur > 0.0
+    for c in e.clips { if c.file != 0 { one = false } }
+    if one { rate = std.f64.min(rate, std.f64.max(f.size.to_f64() * 8.0 / f.dur * std.f64.max(e.speed, 1.0) * (if f.codec == "h264" || f.codec == "mpeg4" { 1.3 } else { 2.2 }), 300_000.0)) }
+    rate * q.good * (if q.new_code && !f.deep { 0.66 } else { 1.0 })
+}
+
 fn fast(e: Edit, files: [str], f: Facts, w: Wish, move line: Vec<str>, secs: f64, sound: i64) -> Recipe {
     let c = if e.clips.len() > 0 { e.clips[0] } else { Clip {} }
     let kind = kind_of(w.to)
@@ -238,7 +255,7 @@ fn fast(e: Edit, files: [str], f: Facts, w: Wish, move line: Vec<str>, secs: f64
 /// The whole film is wanted and nothing about it changes, so that copying it loses nothing.
 pub fn as_it_is(e: Edit, f: Facts, w: Wish) -> bool {
     let kind = kind_of(w.to)
-    if !cant_be_fast(e).is_empty() || w.burn || w.fps > 0.0 || !(kind == "mp4" || kind == "mov" || kind == "mkv") { return false }
+    if !cant_be_fast(e).is_empty() || w.burn || w.fps > 0.0 || w.new_code || w.good < 1.0 || !(kind == "mp4" || kind == "mov" || kind == "mkv") { return false }
     if w.tall > 0 && std.f64.min(f.w, f.h) > w.tall.to_f64() || w.limit > 0 && f.size > w.limit { return false }
     if e.clips[0].from > 0.01 || e.clips[0].to < f.dur - 0.05 { return false }
     if kind == "mkv" { return true }

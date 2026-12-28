@@ -1,0 +1,171 @@
+/// The settings for an export: what the card shows, line by line, and the wish they come to.
+namespace kuro
+
+/// What was chosen, as places in the lists below. It stays for the next export.
+@derive(Copy, Eq)
+pub struct Plan { pub kind: u64 = 0, pub tall: u64 = 0, pub fps: u64 = 0, pub good: u64 = 1, pub limit: u64 = 0, pub words: u64 = 0, pub silent: bool = false, pub new_code: bool = false }
+
+pub const PLAN_KINDS: [str; 7] = ["mp4", "mov", "mkv", "gif", "m4a", "wav", "flac"]
+const PLAN_SAYS: [str; 7] = ["Plays everywhere", "For the Mac and iPhone", "Holds anything", "Small, moves, no sound", "Only the sound", "Only the sound, nothing lost", "Only the sound, nothing lost, smaller"]
+const TALLS: [u64; 7] = [0, 2160, 1440, 1080, 720, 480, 360]
+const RATES: [u64; 7] = [0, 60, 50, 30, 25, 24, 15]
+const GOODS: [str; 4] = ["As it is", "High", "Good", "Small"]
+const GOOD_SAYS: [str; 4] = ["Copied, nothing lost, done at once", "Looks like the film itself", "Hard to tell apart", "To send to somebody"]
+const LIMITS: [u64; 8] = [0, 8, 10, 25, 50, 100, 500, 1000]
+
+/// The lines of the card.
+@derive(Copy, Eq)
+pub enum Entry { Name, Kind, Good, Tall, Fps, Limit, Code, Words, Sound, Place }
+pub const PLAN_ROWS: [Entry; 10] = [.Name, .Place, .Kind, .Good, .Tall, .Fps, .Limit, .Code, .Words, .Sound]
+pub fn plan_name(l: Entry) -> str { match l { .Name => "Name", .Place => "Folder", .Kind => "Format", .Good => "Quality", .Tall => "Size", .Fps => "Pictures a second", .Limit => "No larger than", .Code => "Codec", .Words => "Subtitles", .Sound => "Sound" } }
+
+/// Opens the card for `part` of the film, or for all of it.
+pub fn Session.ask_export(mut s: Session) {
+    if !s.open { s.say("Open a film first"); return }
+    if !(s.mode is .Menu | .Export) { s.under = s.mode }
+    s.mode = .Export
+    s.naming = false
+    s.row = 2
+    let k = kind_of(s.facts.path)
+    if !s.planned { s.plan.kind = if s.facts.w <= 0.0 { 4 } else if k == "mov" { 1 } else if k == "mkv" { 2 } else { 0 } }
+    if s.facts.w <= 0.0 && s.plan.kind < 4 { s.plan.kind = 4 }
+    if s.plan.words == 1 && s.cues.len() == 0 { s.plan.words = 0 }
+    if s.plan.good == 0 && !cant_be_fast(s.as_cut()).is_empty() { s.plan.good = 1 }
+    let base = std.path.file_name(s.facts.path) ?? "film"
+    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+    s.line = Line.of("$stem ${if s.part is .Some(_) { "clip" } else if s.edit.is_plain(s.facts.dur) { "copy" } else { "edited" }}")
+    s.out_dir = std.path.parent(s.facts.path) ?? "/"
+    s.rev += 1
+}
+
+/// The film as it will be: only the part that is meant.
+fn Session.as_cut(s: Session) -> Edit { let e = s.edit.clone(); if s.part is .Some((a, b)) { e.clips = between(e.clips, a, b) }; e }
+
+fn Session.just_sound(s: Session) -> bool { s.plan.kind >= 4 }
+
+/// Whether a line says anything for the format that is chosen.
+pub fn Session.plan_has(s: Session, l: Entry) -> bool {
+    let gif = s.plan.kind == 3
+    let kept = s.plan.good == 0 && !gif && !s.just_sound()
+    match l {
+        .Name | .Place | .Kind => true
+        .Good => !gif && !s.just_sound()
+        .Tall | .Fps | .Limit => !s.just_sound() && !kept
+        .Code => !gif && !s.just_sound() && !kept && !s.facts.deep
+        .Words => !gif && !s.just_sound() && !kept && s.cues.len() > 0
+        .Sound => !gif && !s.just_sound() && s.facts.sounds.len() > 0
+    }
+}
+
+/// How a line stands, and a word about it.
+pub fn Session.plan_says(s: Session, l: Entry) -> (str, str) {
+    let p = s.plan
+    match l {
+        .Name => ("${s.line.text}.${PLAN_KINDS[p.kind]}", "")
+        .Place => (s.short(s.out_dir), "")
+        .Kind => (PLAN_KINDS[p.kind].upper(), PLAN_SAYS[p.kind].clone())
+        .Good => (GOODS[p.good].clone(), GOOD_SAYS[p.good].clone())
+        .Tall => { let (w, h) = new_size(s.as_cut(), s.facts, s.plan_wish()); (if p.tall == 0 { "As filmed" } else { "${TALLS[p.tall]}p" }, "$w × $h") }
+        .Fps => (if p.fps == 0 { "As filmed" } else { "${RATES[p.fps]}" }, if p.fps == 0 && s.facts.fps > 0.0 && p.kind != 3 { hundredth(s.facts.fps) } else if p.kind == 3 && p.fps == 0 { "15" } else { "" })
+        .Limit => (if p.limit == 0 { "Any size" } else { "${LIMITS[p.limit]} MB" }, if p.limit == 0 { "" } else { "Made to fit" })
+        .Code => (if p.new_code { "HEVC" } else { "H.264" }, if p.new_code { "Smaller, for newer machines" } else { "Plays everywhere" })
+        .Words => (if p.words == 0 { "Kept" } else if p.words == 1 { "In the picture" } else { "None" }, if p.words == 0 { "Can be turned off" } else { "" })
+        .Sound => (if p.silent { "None" } else { "Kept" }, "")
+    }
+}
+
+/// The wish the lines come to. Its name is whole, and may be taken.
+pub fn Session.plan_wish(s: Session) -> Wish {
+    let p = s.plan
+    let w = Wish { to: std.path.join(s.out_dir, "${s.line.text.trim()}.${PLAN_KINDS[p.kind]}") }
+    if s.plan_has(.Sound) { w.silent = p.silent }
+    if s.just_sound() { return w }
+    if p.good == 0 && p.kind != 3 { w.fast = true; return w }
+    w.tall = TALLS[p.tall]
+    w.fps = RATES[p.fps].to_f64()
+    // A film has no more pictures than were filmed.
+    if s.facts.fps > 0.0 && w.fps > s.facts.fps { w.fps = 0.0 }
+    w.limit = LIMITS[p.limit] * 1_000_000
+    if p.kind != 3 { w.good = if p.good == 2 { 0.62 } else if p.good == 3 { 0.32 } else { 1.0 }; w.new_code = p.new_code || s.facts.deep; w.burn = p.words == 1 && s.cues.len() > 0; w.bare = p.words == 2 }
+    w
+}
+
+/// About how heavy the file will be, and how long.
+pub fn Session.plan_weight(s: Session) -> (u64, f64) {
+    let e = s.as_cut()
+    let w = s.plan_wish()
+    let secs = long(e.clips) / e.speed
+    let heard = if w.silent || s.facts.sounds.len() == 0 { 0.0 } else { 192_000.0 }
+    let bits: f64 = match s.plan.kind {
+        3 => { let (a, b) = new_size(e, s.facts, w); let k = std.f64.min(640.0 / std.num.max(a, b).to_f64(), 1.0); if w.tall > 0 { k = 1.0 }; (a * b).to_f64() * k * k * (if w.fps > 0.0 { w.fps } else { 15.0 }) * 1.9 }
+        4 => heard
+        5 => 48_000.0 * 24.0 * 2.0
+        6 => 48_000.0 * 24.0 * 1.1
+        _ => if w.fast { s.facts.size.to_f64() * 8.0 / std.f64.max(s.facts.dur, 0.1) } else { let (a, b) = new_size(e, s.facts, w); wanted_rate(a, b, e, s.facts, w) + heard }
+    }
+    let n = (bits * secs / 8.0).to_u64()
+    (if w.limit > 0 { std.num.min(n, w.limit) } else { n }, secs)
+}
+
+fn round_to(v: u64, by: i64, n: u64) -> u64 { ((v.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64() }
+
+pub fn Session.turn_plan(mut s: Session, by: i64) {
+    let l = PLAN_ROWS[s.row]
+    if !s.plan_has(l) { return }
+    s.planned = true
+    match l {
+        .Name => s.naming = true
+        .Place => s.asks.push(.PickPlace)
+        .Kind => { s.plan.kind = round_to(s.plan.kind, by, PLAN_KINDS.len()); if s.facts.w <= 0.0 && s.plan.kind < 4 { s.plan.kind = if by > 0 { 4 } else { 6 } } }
+        .Good => { s.plan.good = round_to(s.plan.good, by, GOODS.len()); if s.plan.good == 0 { let why = cant_be_fast(s.as_cut()); if !why.is_empty() { s.plan.good = if by > 0 { 1 } else { 3 } } } }
+        .Tall => {
+            // Never larger than it was filmed.
+            for _ in 0..TALLS.len() { s.plan.tall = round_to(s.plan.tall, by, TALLS.len()); if TALLS[s.plan.tall].to_f64() < std.f64.min(s.facts.w, s.facts.h) { break } }
+        }
+        .Fps => for _ in 0..RATES.len() { s.plan.fps = round_to(s.plan.fps, by, RATES.len()); if RATES[s.plan.fps].to_f64() < s.facts.fps - 0.5 { break } }
+        .Limit => s.plan.limit = round_to(s.plan.limit, by, LIMITS.len())
+        .Code => s.plan.new_code = !s.plan.new_code
+        .Words => s.plan.words = round_to(s.plan.words, by, 3)
+        .Sound => s.plan.silent = !s.plan.silent
+    }
+    s.rev += 1
+}
+
+fn Session.next_line(mut s: Session, by: i64) {
+    let n = PLAN_ROWS.len().to_i64()
+    let i = s.row.to_i64()
+    for _ in 0..n { i = (i + by + n) % n; if s.plan_has(PLAN_ROWS[i.to_u64()]) { break } }
+    s.row = i.to_u64()
+}
+
+fn Session.exporting(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if s.naming {
+        if k.ch == ENTER || k.ch == ESC || k.ch == TAB { s.naming = false; if s.line.text.trim().is_empty() { s.line = Line.of("film") }; return }
+        if k.ch != '/' { let _ = s.line.key(k) }
+        return
+    }
+    match k.ch {
+        'j' | DOWN | TAB => s.next_line(1)
+        'k' | UP | BACK_TAB => s.next_line(-1)
+        'l' | RIGHT | ' ' => s.turn_plan(1)
+        'h' | LEFT => s.turn_plan(-1)
+        'i' | 'a' | 'n' => { s.row = 0; s.naming = true }
+        'o' => s.asks.push(.PickPlace)
+        '0' | 'U' => { s.plan = Plan { kind: s.plan.kind }; s.rev += 1 }
+        ':' => { let part = s.part; s.mode = s.under; s.ask_menu("w "); s.part = part }
+        ENTER | 'w' => s.export()
+        ESC | 'q' => { s.mode = s.under; s.part = .None }
+        _ => ()
+    }
+}
+
+/// Makes the film as the card says.
+pub fn Session.export(mut s: Session) needs { std.sys.Fs } {
+    let w = s.plan_wish()
+    let e = s.as_cut()
+    if w.fast { let why = cant_be_fast(e); if !why.is_empty() { s.warn(why); return } }
+    w.to = free_name(w.to, { p => std.sys.Fs.exists(p) ?? false })
+    s.mode = s.under
+    s.part = .None
+    s.asks.push(.Make { wish: move w, clips: e.clips.clone() })
+}

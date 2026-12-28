@@ -136,9 +136,12 @@ fn Session.finely(mut s: Session, k: Key) needs { std.sys.Fs } {
         's' => s.asks.push(.Frame(""))
         'u' => s.step_back(false)
         'g' => { s.wait = .G; return }
-        'm' => { s.wait = .Mark; return }
+        'm' => s.mute()
+        'f' => s.asks.push(.Fill)
+        'M' => { s.wait = .Mark; return }
         '\'' | '`' => { s.wait = .Go; return }
-        ':' | '/' => s.ask_menu("")
+        ':' => s.ask_menu("")
+        '/' => s.ask_rack(.Films)
         '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC | 't' | 'q' => s.mode = .Watch
         _ => {

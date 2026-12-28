@@ -3,7 +3,7 @@ namespace reel
 
 /// The ground of the window, the light on it, and the places for films. Over them lie sheets of frosted glass, for
 /// what the window draws over a film.
-pub struct Ground { view: u64 = 0, base: u64 = 0, glow: u64 = 0, lift: u64 = 0, glass: Vec<u64> = [], panes: Vec<Pane> = [], pub screens: Vec<Screen> = [] }
+pub struct Ground { back: u64 = 0, view: u64 = 0, base: u64 = 0, glow: u64 = 0, lift: u64 = 0, glass: Vec<u64> = [], panes: Vec<Pane> = [], light: Vec<Vec<u8>> = [], pub screens: Vec<Screen> = [] }
 
 /// A sheet of glass, from the top left of the window. At 0 it isn't there.
 @derive(Copy, Eq)
@@ -21,9 +21,9 @@ pub fn new_screen() -> Screen needs { Mac } {
     Screen { layer, clip }
 }
 
-fn put_colour(o: u64, set: std.ffi.CStr, c: u32) needs { Mac } {
+fn put_colour(o: u64, set: std.ffi.CStr, c: u32, see: f64) needs { Mac } {
     let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
-    let part: [f64; 4] = [((c >> 16) & 255).to_f64() / 255.0, ((c >> 8) & 255).to_f64() / 255.0, (c & 255).to_f64() / 255.0, 1.0]
+    let part: [f64; 4] = [((c >> 16) & 255).to_f64() / 255.0, ((c >> 8) & 255).to_f64() / 255.0, (c & 255).to_f64() / 255.0, see]
     let t = Mac.tint(sp, part)
     let _ = Mac.one(o, Mac.name(set), t)
     if t != 0 { Mac.drop(t) }
@@ -38,36 +38,38 @@ pub fn Ground.lay(n: u64) -> Option<Ground> needs { Mac } {
     if Mac.ask(all, Mac.name(c"count")) == 0 { Mac.free(pool); return .None }
     let root = Mac.ask(Mac.one(all, Mac.name(c"objectAtIndex:"), 0), Mac.name(c"contentView"))
     let front = Mac.ask(Mac.ask(root, Mac.name(c"subviews")), Mac.name(c"lastObject"))
+    // Two pictures of the window in turn are enough. A third is as large as the screen and does nothing here.
+    let sheet = Mac.ask(front, Mac.name(c"layer"))
+    if (Mac.one(sheet, Mac.name(c"respondsToSelector:"), Mac.name(c"setMaximumDrawableCount:")) & 255) != 0 { let _ = Mac.one(sheet, Mac.name(c"setMaximumDrawableCount:"), 2) }
     let view = Mac.ask(Mac.kind(c"NSView"), Mac.name(c"new"))
     let _ = Mac.one(view, Mac.name(c"setWantsLayer:"), 1)
     let _ = Mac.one(view, Mac.name(c"setAutoresizingMask:"), 18)
     give(view, "frame", Mac.one(root, Mac.name(c"valueForKey:"), theirs("bounds")))
     // -1 is below: under the window's own drawing, over its plain ground.
     let _ = Mac.three(root, Mac.name(c"addSubview:positioned:relativeTo:"), view, 0xffff_ffff_ffff_ffff, front)
+    // Behind all of it, for when the window is of glass: what lies under the window itself, blurred.
+    let back = glass_sheet(0)
+    let _ = Mac.one(back, Mac.name(c"setAutoresizingMask:"), 18)
+    give(back, "frame", Mac.one(root, Mac.name(c"valueForKey:"), theirs("bounds")))
+    let _ = Mac.three(root, Mac.name(c"addSubview:positioned:relativeTo:"), back, 0xffff_ffff_ffff_ffff, view)
     let base = Mac.ask(view, Mac.name(c"layer"))
-    put_colour(base, c"setBackgroundColor:", 0)
+    put_colour(base, c"setBackgroundColor:", 0, 1.0)
     let glow = Mac.ask(Mac.kind(c"CALayer"), Mac.name(c"new"))
     let _ = Mac.one(base, Mac.name(c"addSublayer:"), glow)
     let lift = Mac.ask(Mac.kind(c"CALayer"), Mac.name(c"new"))
-    put_colour(lift, c"setBackgroundColor:", 0)
-    put_colour(lift, c"setShadowColor:", 0)
+    put_colour(lift, c"setBackgroundColor:", 0, 1.0)
+    put_colour(lift, c"setShadowColor:", 0, 1.0)
     give(lift, "shadowRadius", number(26.0))
     give(lift, "cornerRadius", number(8.0))
     let _ = Mac.one(base, Mac.name(c"addSublayer:"), lift)
-    let g = Ground { view, base, glow, lift }
+    let g = Ground { back, view, base, glow, lift }
     for _ in 0..n {
         let s = new_screen()
         let _ = Mac.one(base, Mac.name(c"addSublayer:"), s.clip)
         g.screens.push(s)
     }
     for _ in 0..PANES {
-        let v = Mac.ask(Mac.kind(c"NSVisualEffectView"), Mac.name(c"new"))
-        // Of what lies under it in this window, in use even when another program is; and the dark glass of a panel.
-        let _ = Mac.one(v, Mac.name(c"setBlendingMode:"), 1)
-        let _ = Mac.one(v, Mac.name(c"setState:"), 1)
-        let _ = Mac.one(v, Mac.name(c"setMaterial:"), 13)
-        let _ = Mac.one(v, Mac.name(c"setWantsLayer:"), 1)
-        let _ = Mac.one(v, Mac.name(c"setHidden:"), 1)
+        let v = glass_sheet(1)
         let _ = Mac.three(root, Mac.name(c"addSubview:positioned:relativeTo:"), v, 0xffff_ffff_ffff_ffff, front)
         g.glass.push(v)
         g.panes.push(Pane {})
@@ -76,10 +78,31 @@ pub fn Ground.lay(n: u64) -> Option<Ground> needs { Mac } {
     .Some(move g)
 }
 
-pub fn Ground.paint(g: Ground, c: u32) needs { Mac } { let pool = Mac.hold(); quietly(); put_colour(g.base, c"setBackgroundColor:", c); put_colour(g.lift, c"setBackgroundColor:", c); done(); Mac.free(pool) }
+/// A sheet that blurs what is under it: 1 in this window, 0 behind it. In use even when another program is.
+fn glass_sheet(what: u64) -> u64 needs { Mac } {
+    let v = Mac.ask(Mac.kind(c"NSVisualEffectView"), Mac.name(c"new"))
+    let _ = Mac.one(v, Mac.name(c"setBlendingMode:"), what)
+    let _ = Mac.one(v, Mac.name(c"setState:"), 1)
+    // The glass of a panel; behind the window that of a sidebar's ground, which lets more through.
+    let _ = Mac.one(v, Mac.name(c"setMaterial:"), if what == 1 { 13 } else { 15 })
+    let _ = Mac.one(v, Mac.name(c"setWantsLayer:"), 1)
+    let _ = Mac.one(v, Mac.name(c"setHidden:"), 1)
+    v
+}
+
+/// The colour of the ground. With less than all of it to `see` what is behind the window shines through.
+pub fn Ground.paint(g: Ground, c: u32, see: f64) needs { Mac } {
+    let pool = Mac.hold()
+    quietly()
+    put_colour(g.base, c"setBackgroundColor:", c, see)
+    put_colour(g.lift, c"setBackgroundColor:", c, 1.0)
+    let _ = Mac.one(g.back, Mac.name(c"setHidden:"), if see < 1.0 { 0 } else { 1 })
+    done()
+    Mac.free(pool)
+}
 
 /// The light on the ground: a small picture that is spread over `at`.
-pub fn Ground.shine(g: Ground, i: image.Image) needs { Mac } {
+pub fn Ground.shine(mut g: Ground, i: image.Image) needs { Mac } {
     let pool = Mac.hold()
     let px = i.pixels.clone()
     let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
@@ -94,6 +117,9 @@ pub fn Ground.shine(g: Ground, i: image.Image) needs { Mac } {
     }
     if sp != 0 { Mac.drop(sp) }
     Mac.free(pool)
+    // The Mac reads the picture itself, and only when it draws: what it may still read stays.
+    g.light.push(px)
+    if g.light.len() > 3 { let _ = g.light.try_remove(0) }
 }
 
 pub fn Ground.shine_at(g: Ground, p: Pane, tall: f64) needs { Mac } {

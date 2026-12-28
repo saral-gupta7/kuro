@@ -2,11 +2,11 @@
 namespace kuro
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Watch, Edit, Colour, Fine, Speed, Library, Menu, Search, Help, Sure, Rename, Welcome }
+pub enum Mode { Watch, Edit, Colour, Fine, Speed, Library, Menu, Search, Help, Sure, Rename, Export, Welcome }
 
 /// What the lists behind `:` hold.
 @derive(Copy, Eq, Show)
-pub enum Rack { Actions, Settings, Orders, Looks, Sounds, Words, Themes }
+pub enum Rack { Actions, Settings, Orders, Looks, Sounds, Words, Themes, Films, Folders }
 
 /// Which key a second one is waited for.
 @derive(Copy, Eq)
@@ -40,7 +40,12 @@ pub enum Ask {
     Trash(Vec<str>)
     Rename { from: str, to: str }
     Pick
-    Whole
+    /// The window as large as the screen, or as it was.
+    Fill
+    /// A folder for the next export.
+    PickPlace
+    /// Folders with films in them are to be looked for.
+    Look
     Stop
     Link(bool)
     Close
@@ -144,6 +149,17 @@ pub struct Session {
     past_at: u64 = 0
 
     pub shelf: Shelf = Shelf {}
+    /// Home is what lies under everything: the painting, and the folders.
+    pub homed: bool = false
+    pub recent: Vec<str> = []
+    pub folders: Vec<Folder> = []
+    looked: bool = false
+    last_path: str = ""
+    /// The export that is being set up: what was chosen, whether the name is being typed, and where the file goes.
+    pub plan: Plan = Plan {}
+    planned: bool = false
+    pub naming: bool = false
+    pub out_dir: str = ""
     pub help_at: u64 = 0
     pub note: str = ""
     pub bad: bool = false
@@ -164,7 +180,7 @@ pub struct Session {
 }
 
 @derive(Copy)
-pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2 }
+pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2, pub glass: bool = false, pub looks: bool = true }
 
 pub fn Session.say(mut s: Session, t: str) { s.note = t.clone(); s.bad = false; s.rev += 1 }
 pub fn Session.warn(mut s: Session, t: str) { s.note = t.clone(); s.bad = true; s.rev += 1 }
@@ -194,6 +210,8 @@ pub fn Session.opened(mut s: Session, move f: Facts) needs { std.sys.Fs } {
     s.info = false
     s.fine_a = -1.0; s.fine_b = -1.0; s.fine_span = 0.0
     s.mode = .Watch
+    s.homed = false
+    s.last_path = s.facts.path.clone()
     s.clear()
     s.bring_back()
     s.rev += 1

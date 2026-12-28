@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the slim FFmpeg that Kuro links, and the `ffmpeg` helper it exports with.
+# Builds the slim FFmpeg that Kuro plays with, and the `ffmpeg` helper it exports with. Both use one library, libfilm.dylib.
 # LGPL only, no network, no autodetected libraries. It is built in vendor/ and lands in reel/vendor/.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,13 +37,24 @@ export PKG_CONFIG_PATH="$out/lib/pkgconfig"
   --disable-doc --disable-debug --disable-network --disable-ffplay --disable-ffprobe \
   --disable-avdevice --enable-pthreads --enable-videotoolbox --enable-audiotoolbox \
   --enable-zlib --enable-bzlib --enable-iconv --extra-libs=-liconv --enable-libdav1d --pkg-config-flags=--static \
+  --disable-filters --enable-filter=aevalsrc,aformat,alimiter,anull,apad,aresample,aselect,asetnsamples,asetpts,asplit,atempo,atrim,concat,crop,ebur128,format,fps,hflip,hwdownload,lut3d,null,overlay,pad,palettegen,paletteuse,rotate,scale,select,setparams,setpts,setsar,showinfo,silencedetect,split,transpose,trim,vflip,volume \
   --disable-encoders --disable-muxers --disable-protocols --disable-indevs --disable-outdevs \
   --enable-encoder=h264_videotoolbox,hevc_videotoolbox,prores_videotoolbox,prores_ks,aac,aac_at,alac,flac,opus,vorbis,ac3,pcm_s16le,pcm_s24le,pcm_f32le,gif,png,mjpeg,rawvideo,wrapped_avframe,srt,subrip,ass,ssa,webvtt,mov_text \
   --enable-muxer=mp4,mov,ipod,matroska,webm,gif,adts,flac,ogg,opus,wav,aiff,srt,webvtt,ass,image2,image2pipe,null,rawvideo,concat,hash,framemd5,mpegts,ac3 \
   --enable-protocol=file,pipe,concat,data
 make -j"$(sysctl -n hw.ncpu)"
 make install
-strip "$out/bin/ffmpeg"
+# One library for both programs. Only what they call can be seen from outside, so what neither needs is left out.
+a="$out/lib" b="$out/bin"
+frameworks=(-framework VideoToolbox -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework CoreServices -framework AudioToolbox -framework Security)
+printf '%s\n' '_av_*' '_avcodec_*' '_avformat_*' '_avfilter_*' '_avio_*' '_avutil_*' '_avsubtitle_*' '_sws_*' '_swr_*' '_swscale_*' '_swresample_*' > "$work/seen"
+clang -dynamiclib -o "$a/libfilm.dylib" -install_name "$a/libfilm.dylib" -exported_symbols_list "$work/seen" -Wl,-dead_strip \
+  -Wl,-force_load,"$a/libavformat.a" -Wl,-force_load,"$a/libavcodec.a" -Wl,-force_load,"$a/libavfilter.a" \
+  -Wl,-force_load,"$a/libavutil.a" -Wl,-force_load,"$a/libswscale.a" -Wl,-force_load,"$a/libswresample.a" "$a/libdav1d.a" \
+  -lz -lbz2 -liconv "${frameworks[@]}"
+strip -x "$a/libfilm.dylib"
+clang -o "$b/ffmpeg" $(find fftools -name '*.o') -L"$a" -lfilm -lz -Wl,-dead_strip "${frameworks[@]}"
+strip "$b/ffmpeg"
 clang -I"$out/include" "$root/scripts/offsets.c" -o "$work/offsets"
 "$work/offsets" > "$root/reel/offsets.blood"
 echo done

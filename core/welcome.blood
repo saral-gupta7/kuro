@@ -24,4 +24,4 @@ fn Session.welcoming(mut s: Session, k: Key) {
     }
 }
 
-pub fn Session.end_welcome(mut s: Session) { s.welcomed = true; s.mode = .Library; s.rev += 1 }
+pub fn Session.end_welcome(mut s: Session) { s.welcomed = true; s.homed = true; s.mode = .Library; s.rev += 1 }

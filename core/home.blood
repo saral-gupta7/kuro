@@ -1,0 +1,152 @@
+/// Home: the folders films are in. Those that were opened before come first, then those that were found. Nobody has to
+/// walk through folders to get to a film; a path that is typed is followed.
+namespace kuro
+
+/// A folder with films in it: how many, and the one whose picture stands for it.
+pub struct Folder { pub path: str, pub count: u64 = 0, pub cover: str = "" }
+
+/// How many folders are remembered.
+const RECENT: u64 = 24
+/// Where films usually are, under the home folder.
+pub const PLACES: [str; 4] = ["Movies", "Downloads", "Desktop", "Documents"]
+
+/// Endings that mostly are something else outside a folder of films: code, small jokes, music.
+fn is_moving(name: str) -> bool { let k = kind_of(name); is_film(name) && !(k == "ts" || k == "gif" || k == "rm" || k == "mp3" || k == "m4a" || k == "flac" || k == "wav" || k == "ogg" || k == "opus" || k == "aac" || k == "aiff" || k == "wma") }
+
+/// What is in one folder, and nothing under it. The cover is the first film by name.
+pub fn peek_folder(dir: str) -> Folder needs { std.sys.Fs } {
+    let all: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
+    let out = Folder { path: dir.clone() }
+    let first = ""
+    for e in all { if !(e.kind is .Dir) && !e.name.starts_with(".") && is_moving(e.name) { out.count += 1; if first.is_empty() || natural(e.name, first) is .Less { first = e.name.clone() } } }
+    if !first.is_empty() { out.cover = std.path.join(dir, first) }
+    out
+}
+
+/// Looks through a folder and three deep under it. What programs keep for themselves is left alone.
+pub fn find_folders(root: str) -> Vec<Folder> needs { std.sys.Fs } {
+    let out: Vec<Folder> = []
+    let todo: Vec<(str, u64)> = [(root.clone(), 0)]
+    let looked: u64 = 0
+    while todo.try_pop() is .Some((dir, deep)) {
+        looked += 1
+        if looked > 3000 || out.len() > 400 { break }
+        let all: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? []
+        let one = Folder { path: dir.clone() }
+        let first = ""
+        for e in all {
+            if e.name.starts_with(".") { continue }
+            if e.kind is .Dir {
+                let skip = e.name == "Library" || e.name == "node_modules" || e.name == "target" || e.name == "vendor" || e.name.contains(".photoslibrary") || e.name.ends_with(".app") || e.name.ends_with(".bundle") || e.name.ends_with(".tvlibrary") || e.name.ends_with(".fcpbundle")
+                if deep < 3 && !skip { todo.push((std.path.join(dir, e.name), deep + 1)) }
+            } else if is_moving(e.name) { one.count += 1; if first.is_empty() || natural(e.name, first) is .Less { first = e.name.clone() } }
+        }
+        if one.count > 0 { one.cover = std.path.join(dir, first); out.push(move one) }
+    }
+    out.sort_by { a, b => natural(a.path, b.path) }
+    out
+}
+
+/// Folders the system empties by itself aren't worth remembering.
+fn fleeting(path: str) -> bool {
+    for t in ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/", "/var/tmp/"] { if path.starts_with(t) { return true } }
+    false
+}
+
+pub fn Session.remember(mut s: Session, dir: str) {
+    if fleeting(dir) || !dir.starts_with("/") { return }
+    let next: Vec<str> = [dir.clone()]
+    for f in s.recent { if f != dir && next.len() < RECENT { next.push(f.clone()) } }
+    s.recent = move next
+}
+
+/// ~/Movies instead of /Users/somebody/Movies.
+pub fn Session.short(s: Session, p: str) -> str { if !s.home.is_empty() && (p == s.home || p.starts_with("${s.home}/")) { "~${p[s.home.len()..]}" } else { p.clone() } }
+
+/// What is known of a folder, if anything is.
+pub fn Session.folder_at(s: Session, path: str) -> Option<Folder> { for f in s.folders { if f.path == path { return .Some(f.clone()) } }; .None }
+
+/// Folders that were found, or looked into.
+pub fn Session.folders_found(mut s: Session, move all: Vec<Folder>) needs { std.sys.Fs } {
+    for n in all {
+        let had = false
+        for f in mut s.folders { if f.path == n.path { f.count = n.count; f.cover = n.cover.clone(); had = true } }
+        if !had { s.folders.push(n.clone()) }
+    }
+    if s.mode is .Menu && s.rack is .Folders { s.typed_more() }
+    s.rev += 1
+}
+
+/// Goes home: the folders stand on the painting there.
+pub fn Session.go_home(mut s: Session) needs { std.sys.Fs } {
+    if s.open && !s.homed { s.asks.push(.Play(false)) }
+    s.homed = true
+    s.mode = .Library
+    s.ask_folder("")
+}
+
+/// Back to what was there before: the film, or the films.
+fn Session.leave_home(mut s: Session) needs { std.sys.Fs } {
+    if !s.line.text.is_empty() { s.line = Line {}; s.row = 0; s.typed_more(); return }
+    if s.open { s.homed = false; s.mode = .Watch } else if !s.shelf.dir.is_empty() { s.homed = false; s.mode = .Library }
+}
+
+fn Session.is_path(s: Session) -> bool { let t = s.line.text; t.starts_with("/") || t.starts_with("~") || t.starts_with("..") }
+
+/// The list of folders, with something typed already.
+pub fn Session.ask_folder(mut s: Session, text: str) needs { std.sys.Fs } {
+    if !s.looked { s.looked = true; if s.set.looks { s.asks.push(.Look) } }
+    s.ask_menu("")
+    s.rack = .Folders
+    s.line = Line.of(text.clone())
+    s.typed_more()
+}
+
+/// Folders by name, or what is in the one whose path is typed.
+fn Session.folder_rows(s: Session, want: str) -> Vec<Row> needs { std.sys.Fs } {
+    let out: Vec<Row> = []
+    let t = want.trim()
+    if s.is_path() {
+        let full = s.expand(if t == "~" { "~/" } else { t })
+        let cut: u64 = 0
+        for i in 0..full.len() { if full.byte(i) == '/' { cut = i + 1 } }
+        let dir = full[..cut].clone()
+        let stem = full[cut..].lower()
+        if stem.is_empty() { let d = if dir.len() > 1 { dir[..dir.len() - 1].clone() } else { dir.clone() }; let q = peek_folder(d); if q.count > 0 { out.push(s.folder_row(d)) } }
+        let found: Vec<std.sys.DirEntry> = std.sys.Fs.list(if dir.is_empty() { "/" } else { dir }) ?? []
+        found.sort_by { a, b => natural(a.name, b.name) }
+        for f in found { if f.kind is .Dir && !f.name.starts_with(".") && f.name.lower().starts_with(stem) && out.len() < 200 { out.push(s.folder_row("$dir${f.name}")) } }
+        return out
+    }
+    let paths: Vec<str> = []
+    for f in s.recent { paths.push(f.clone()) }
+    for f in s.folders { if f.count > 0 && !paths.contains(f.path) { paths.push(f.path.clone()) } }
+    if t.is_empty() { for p in paths { out.push(s.folder_row(p)) }; return out }
+    let shown: Vec<str> = []
+    for p in paths { shown.push(s.short(p)) }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(t, shown, 60, .Fuzzy) { out.push(s.folder_row(paths[r.index])) }
+    out
+}
+
+fn Session.folder_row(s: Session, path: str) -> Row { Row { label: std.path.file_name(path) ?? path.clone(), note: s.short(std.path.parent(path) ?? "/"), does: path.clone() } }
+
+/// Goes into the folder of the row. One without films of its own shows what is in it.
+fn Session.take_folder(mut s: Session) needs { std.sys.Fs } {
+    if s.row >= s.rows.len() { return }
+    let p = s.rows[s.row].does.clone()
+    if peek_folder(p).count > 0 { s.go_folder(p) } else { s.line = Line.of("${s.short(p)}/"); s.row = 0; s.typed_more(); if s.rows.len() == 0 { s.say("There are no films in ${std.path.file_name(p) ?? p}") } }
+}
+
+/// The film that was watched last, to go on with.
+pub fn Session.last_film(s: Session) -> Option<(str, f64)> needs { std.sys.Fs } {
+    if s.last_path.is_empty() || !(std.sys.Fs.exists(s.last_path) ?? false) { return .None }
+    .Some((s.last_path.clone(), s.left_at(s.last_path)))
+}
+
+/// Where a film was left; 0 when it wasn't begun.
+pub fn Session.left_at(s: Session, path: str) -> f64 needs { std.sys.Fs } {
+    if s.store.is_empty() { return 0.0 }
+    for l in std.text.from_utf8_lossy(std.sys.Fs.read(s.memory_of(path)) ?? []).split("\n") { if l.starts_with("at ") { return std.num.parse_f64(l[3..]) ?? 0.0 } }
+    0.0
+}

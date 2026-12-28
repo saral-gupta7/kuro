@@ -11,6 +11,8 @@ pub enum Eye {
     Pics { path: str, from: u64, each: u64, key: u64 }
     /// One moment as large as it is.
     Whole { path: str, at: f64, why: Why }
+    /// Folders with films in them, under this one; or only what is in it.
+    Folders { root: str, deep: bool }
 }
 
 @derive(Copy, Eq)
@@ -22,13 +24,14 @@ pub enum Seen {
     Pics { path: str, key: u64, from: u64, each: u64, all: Vec<(u64, image.Image)> }
     Whole { why: Why, img: Option<image.Image> }
     Read(str)
+    Folders { all: Vec<kuro.Folder>, root: str, deep: bool }
 }
 
 /// How large the small pictures are, in pixels.
 pub const SMALL: u64 = 300
 const TILE: u64 = 640
 
-pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { reel.Av, reel.Mac } {
+pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { reel.Av, reel.Mac, std.sys.Fs } {
     let kept: Vec<reel.Peek> = []
     let of = ""
     let exact: Vec<reel.Peek> = []
@@ -47,6 +50,7 @@ pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { 
                 } }
                 let _ = std.sync.Channel.send(back, Seen.Known { path, about: move about, img: move img })
             }
+            .Folders { root, deep } => { let all: Vec<kuro.Folder> = if deep { kuro.find_folders(root) } else { [kuro.peek_folder(root)] }; let _ = std.sync.Channel.send(back, Seen.Folders { all: move all, root, deep }) }
             .Still { path, at, key } => {
                 if of != path || kept.len() == 0 {
                     for p in mut kept { p.shut() }

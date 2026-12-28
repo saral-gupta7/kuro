@@ -2,8 +2,10 @@
 namespace kuro
 
 pub struct Film {
-    pub path: str, pub name: str, pub folder: bool = false, pub size: u64 = 0, pub when: u64 = 0
+    pub path: str, pub name: str, pub size: u64 = 0, pub when: u64 = 0
     pub known: bool = false, pub dur: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0, pub codec: str = "", pub picked: bool = false
+    /// Where it was left.
+    pub left: f64 = 0.0
 }
 
 pub struct Shelf { pub dir: str = "", pub all: Vec<Film> = [], pub shown: Vec<u64> = [], pub at: u64 = 0, pub cols: u64 = 3, pub sift: str = "", pub order: str = "name", pub rev: u64 = 0 }
@@ -43,11 +45,12 @@ pub fn Shelf.look(mut l: Shelf, dir: str) -> bool needs { std.sys.Fs } {
     for f in found {
         if f.name.starts_with(".") { continue }
         let path = std.path.join(dir, f.name)
-        let folder = f.kind is .Dir
-        if !folder && !is_film(f.name) { continue }
+        if f.kind is .Dir || !is_film(f.name) { continue }
         let st = (try std.sys.Fs.stat(path)).ok()
-        let one = Film { path, name: f.name.clone(), folder }
+        let one = Film { path, name: f.name.clone() }
         if st is .Some(x) { one.size = x.len; one.when = x.modified.ns.to_u64() / 1_000_000_000 }
+        // Code has the same ending as films off the air, which are never this small.
+        if kind_of(one.name) == "ts" && one.size < 400_000 { continue }
         // What is known of a film stays known.
         for o in l.all { if o.known && o.path == one.path && o.size == one.size { one.known = true; one.dur = o.dur; one.w = o.w; one.h = o.h; one.codec = o.codec.clone(); one.picked = o.picked } }
         all.push(move one)
@@ -68,15 +71,13 @@ pub fn Shelf.arrange(mut l: Shelf) {
     out.sort_by { i, j =>
         let a = all[i]
         let b = all[j]
-        if a.folder != b.folder { if a.folder { .Less } else { .Greater } } else {
-            let r: Ordering = match order {
-                "newest" => b.when.cmp(a.when)
-                "size" => b.size.cmp(a.size)
-                "length" => (b.dur * 1000.0).to_u64().cmp((a.dur * 1000.0).to_u64())
-                _ => .Equal
-            }
-            if r is .Equal { natural(a.name, b.name) } else { r }
+        let r: Ordering = match order {
+            "newest" => b.when.cmp(a.when)
+            "size" => b.size.cmp(a.size)
+            "length" => (b.dur * 1000.0).to_u64().cmp((a.dur * 1000.0).to_u64())
+            _ => .Equal
         }
+        if r is .Equal { natural(a.name, b.name) } else { r }
     }
     l.shown = move out
     l.at = 0
@@ -91,7 +92,6 @@ pub fn passes(f: Film, sift: str) -> bool {
         let c = w.byte(0)
         if (c == '>' || c == '<') && w.len() > 1 {
             let rest = w[1..].clone()
-            if f.folder { return false }
             let more = c == '>'
             if rest.ends_with("b") {
                 let n = read_size(rest) ?? 0
@@ -120,7 +120,7 @@ pub fn Shelf.here(l: Shelf) -> Option<view Film> { if l.at < l.shown.len() { l.a
 pub fn Shelf.these(l: Shelf) -> Vec<str> {
     let out: Vec<str> = []
     for i in l.shown { if l.all[i].picked { out.push(l.all[i].path.clone()) } }
-    if out.len() == 0 { if l.here() is .Some(f) { if !f.folder { out.push(f.path.clone()) } } }
+    if out.len() == 0 { if l.here() is .Some(f) { out.push(f.path.clone()) } }
     out
 }
 

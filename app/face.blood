@@ -68,7 +68,7 @@ pub struct Piece {
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Play, Line, Loud, Go(u64), Tool(u64), Key(u32), Pace, Dial, Strip, Fine, Stride(u64), Slide(u64), Look(u64), Row(u64), Tile(u64), Set(u64), Less(u64), More(u64), Size(u64), Dress(u64), Yes, No, Card, Skip, Stop, Outside, Pick }
+pub enum Hit { Play, Line, Loud, Go(u64), Tool(u64), Key(u32), Pace, Dial, Strip, Fine, Stride(u64), Slide(u64), Look(u64), Row(u64), Tile(u64), Set(u64), Less(u64), More(u64), Size(u64), Dress(u64), Yes, No, Card, Skip, Stop, Outside, Pick, Last }
 @derive(Copy)
 pub struct Zone { pub at: Box4, pub hit: Hit, pub layer: u64 }
 
@@ -77,12 +77,12 @@ pub struct Tool { pub icon: str, pub key: str, pub name: str, pub does: str, pub
 
 /// In the bar at the top.
 pub const GOES: [Tool; 6] = [
-    Tool { icon: "sheet", key: "-", name: "Library", does: "-" }
-    Tool { icon: "find", key: "/", name: "Search", does: "/" }
+    Tool { icon: "sheet", key: "-", name: "All films here", does: "-" }
+    Tool { icon: "find", key: "/", name: "Find a film here", does: "/" }
     Tool { icon: "theme", key: "⌘ T", name: "Theme", does: ":theme" }
     Tool { icon: "info", key: "i", name: "About this film", does: "i" }
     Tool { icon: "settings", key: "⌘ ,", name: "Settings", does: ":settings" }
-    Tool { icon: "folder", key: "o", name: "Open", does: "o" }
+    Tool { icon: "folder", key: "⇧ ⌘ H", name: "Home", does: ":home" }
 ]
 /// In the bar at the foot, while one watches, cuts, goes through it picture by picture, and changes its colours.
 const WATCHING: [Tool; 7] = [
@@ -90,9 +90,9 @@ const WATCHING: [Tool; 7] = [
     Tool { icon: "scissors", key: "v", name: "Edit", does: "v" }
     Tool { icon: "adjust", key: "K", name: "Light and colour", does: "K" }
     Tool { icon: "words", key: "S", name: "Subtitles", does: "S", gap: true }
-    Tool { icon: "save", key: ": w", name: "Export", does: "gx" }
+    Tool { icon: "save", key: "g x", name: "Export", does: "gx" }
     Tool { icon: "spark", key: ":", name: "Everything there is to do", does: ":menu" }
-    Tool { icon: "area", key: "F", name: "Full screen", does: ":full" }
+    Tool { icon: "area", key: "f", name: "Fill the screen", does: "f" }
 ]
 const CUTTING: [Tool; 7] = [
     Tool { icon: "film", key: "s", name: "This scene", does: "s" }
@@ -153,6 +153,11 @@ pub struct Face {
     pub wants: Vec<(str, f64, u64)> = []
     pub runs: Vec<Run> = []
     pub tiles: Vec<str> = []
+    /// Folders nobody has looked into yet, and whether some are being looked for.
+    pub peeks: Vec<str> = []
+    pub scanning: bool = false
+    /// The film that was watched last, and where it was left.
+    pub last: Option<(str, f64)> = .None
     pub turns: u64 = 0
     /// What is being made, how far it is, and whether it can be stopped.
     pub doing: str = ""
@@ -161,8 +166,12 @@ pub struct Face {
     list_top: u64 = 0
     list_of: str = ""
     set_top: f64 = 0.0
+    /// How far the library is scrolled, where it is going, and how fast.
     pub lib_top: f64 = 0.0
+    pub lib_to: f64 = 0.0
+    pub lib_speed: f64 = 0.0
     lib_of: u64 = 0
+    lib_dir: str = ""
     pub lib_all: f64 = 0.0
     /// The film beside this one.
     pub other: Option<kuro.Facts> = .None
@@ -281,7 +290,7 @@ pub fn Face.under(f: Face) -> Option<Hit> {
 }
 fn Face.over(f: Face, h: Hit) -> bool { if f.held is .Some(k) { return k == h }; if f.under() is .Some(k) { k == h } else { false } }
 /// The pointer is over it, and holds nothing else.
-fn Face.hover(f: Face, at: Box4) -> bool { at.holds(f.x, f.y) && f.held is .None && !(f.layer < CARDS && f.carded()) }
+fn Face.hover(f: Face, at: Box4) -> bool { at.holds(f.x, f.y) && f.held is .None && !(f.layer < CARDS && f.carded() && !f.s.homed) }
 
 // ---------------------------------------------------------------- small pictures
 
@@ -293,12 +302,16 @@ pub fn Face.learn(mut f: Face, mut sh: ui.Window, slot: u64, img: Option<image.I
     let one = Tex { slot, id: ui.ImageId.none(), w: 0.0, h: 0.0, last: f.turns, born: f.now }
     if img is .Some(i) { one.id = sh.upload_image(i.pixels, i.w.to_u64(), i.h.to_u64()); one.w = i.w.to_f64(); one.h = i.h.to_f64() }
     f.tex.push(one)
-    // Those that were seen the longest ago make room.
-    loop {
+    f.make_room(mut sh, SPARE)
+}
+
+/// Those small pictures that were seen the longest ago go, until no more than `most` is left. None that is on the screen.
+pub fn Face.make_room(mut f: Face, mut sh: ui.Window, most: u64) needs { ui.WindowHost } {
+    while f.tex.len() > 0 {
         let all: u64 = 0
         let old: u64 = 0
         for k in 0..f.tex.len() { all += (f.tex[k].w * f.tex[k].h * 4.0).to_u64(); if f.tex[k].last < f.tex[old].last { old = k } }
-        if all <= SPARE && f.tex.len() <= 900 || f.tex[old].last + 1 >= f.turns { break }
+        if all <= most && f.tex.len() <= 900 || f.tex[old].last + 1 >= f.turns { break }
         if f.tex[old].w > 0.0 { sh.release_image(f.tex[old].id) }
         let _ = f.tex.try_remove(old)
     }
@@ -386,7 +399,7 @@ fn seen_size(q: kuro.Facts, e: kuro.Edit) -> (f64, f64) {
 pub fn Face.beside(f: Face) -> bool { f.other is .Some(_) }
 
 /// What is going on under a card that has opened.
-pub fn Face.base(f: Face) -> kuro.Mode { if f.s.mode is .Menu | .Search | .Help | .Sure | .Rename | .Speed { f.s.under } else { f.s.mode } }
+pub fn Face.base(f: Face) -> kuro.Mode { if f.s.mode is .Menu | .Search | .Help | .Sure | .Rename | .Speed | .Export { f.s.under } else { f.s.mode } }
 
 /// How much room is left for the bars and what goes with them: at the top, the foot and the right.
 pub fn Face.margins(f: Face) -> (f64, f64, f64, f64) {
@@ -395,9 +408,12 @@ pub fn Face.margins(f: Face) -> (f64, f64, f64, f64) {
         .Edit => (HEAD, FOOT + DECK_EDIT, 0.0, 1.0)
         .Fine => (HEAD, FOOT + f.fine_tall(), 0.0, 1.0)
         .Colour => (HEAD, FOOT, f.side_wide(), 1.0)
-        _ => (0.0, 0.0, 0.0, 0.0)
+        // The bars stay, so the film stands between them; when all is calm it has the whole window.
+        _ => if f.s.hush { (0.0, 0.0, 0.0, 0.0) } else { (HEAD, FOOT, 0.0, 0.0) }
     }
 }
+/// What is behind the window shines through.
+pub fn Face.glassy(f: Face) -> bool { f.s.set.glass && !f.still }
 fn Face.side_wide(f: Face) -> f64 { std.f64.min(SIDE, f.w * 0.5) }
 fn Face.fine_tall(f: Face) -> f64 { if f.h < 460.0 { 92.0 } else { DECK_FINE } }
 
@@ -465,17 +481,18 @@ pub fn in_file(a: kuro.Area, e: kuro.Edit, turn: u64) -> kuro.Area {
 
 pub fn Face.libraried(f: Face) -> bool { !f.s.open || f.s.mode is .Library | .Welcome || f.s.under is .Library && !(f.s.mode is .Watch | .Edit | .Colour | .Fine) }
 /// Something has opened that is all there is to look at.
-pub fn Face.carded(f: Face) -> bool { f.s.mode is .Menu | .Help | .Sure | .Rename || f.s.mode is .Search && !f.libraried() || f.s.info && f.s.open && !f.libraried() }
+pub fn Face.carded(f: Face) -> bool { f.s.mode is .Menu | .Help | .Sure | .Rename | .Export | .Search || f.s.info && f.s.open && !f.libraried() }
 /// How much there is of the bars.
 pub fn Face.barred(f: Face) -> f64 {
     if f.libraried() { return 1.0 }
-    let here = if f.s.hush { f.work } else if f.base() is .Watch { std.f64.max(f.glow, f.work) } else { 1.0 }
+    // Only when all is calm do they go by themselves.
+    let here = if f.s.hush { std.f64.max(f.glow, f.work) } else { 1.0 }
     here * (if f.still { 1.0 } else { 1.0 - f.come })
 }
 pub fn Face.rowed(f: Face) -> bool { f.s.open && !f.libraried() && f.barred() > 0.0 }
 /// What the bars and the panel are made of, and how much of the film comes through them.
 pub fn Face.bar_tint(f: Face) -> u32 { let th = f.th(); kuro.mix(th.ground, th.panel, 0.55) }
-fn Face.bar(f: Face) -> Fill { let over = !f.libraried(); Fill { tint: f.bar_tint(), alpha: if !over { 1.0 } else { (if f.still { 0.84 } else { 0.72 }) * (1.0 - f.work) + f.work } } }
+fn Face.bar(f: Face) -> Fill { let over = !f.libraried(); Fill { tint: f.bar_tint(), alpha: if f.glassy() { 0.42 } else if !over { 1.0 } else { (if f.still { 0.84 } else { 0.72 }) * (1.0 - f.work) + f.work } } }
 /// What is behind the film: nothing but black while one watches.
 pub fn Face.ground(f: Face) -> u32 { kuro.mix(0, f.th().ground, f.work) }
 
@@ -485,6 +502,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     f.wants.clear()
     f.runs.clear()
     f.tiles.clear()
+    f.peeks.clear()
     f.more = false
     f.turns += 1
     f.layer = 0
@@ -510,11 +528,12 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
         if f.s.mode is .Speed { f.dial(mut sh) }
     }
     f.layer = CARDS
-    if f.s.info && f.s.open && !f.libraried() && !(f.s.mode is .Menu | .Help | .Search) { f.about(mut sh) }
+    if f.s.info && f.s.open && !f.libraried() && !(f.s.mode is .Menu | .Help | .Search | .Export) { f.about(mut sh) }
     match f.s.mode {
-        .Menu => match f.s.rack { .Themes => f.gallery(mut sh), .Settings => f.settings(mut sh), _ => f.column(mut sh) }
+        .Menu => match f.s.rack { .Themes | .Folders => f.gallery(mut sh), .Settings => f.settings(mut sh), _ => f.column(mut sh) }
         .Rename => f.naming(mut sh)
-        .Search => if !f.libraried() { f.column(mut sh) }
+        .Search => f.column(mut sh)
+        .Export => f.exporting(mut sh)
         .Help => f.help(mut sh)
         .Sure => f.sure(mut sh)
         _ => ()
@@ -528,7 +547,7 @@ fn Face.drawn_film(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     if f.light.len() > 0 && f.s.set.glows {
         let light = f.light.clone()
         let i = f.kept(mut sh, 9, f.light_step) { => kuro.glow_pic(light, 128, 80) }
-        f.pieces.push(Piece { at: box(0.0, f.top, f.w - f.side_w, f.h - f.top - f.low), kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: f.shine(), w: 0.0, h: 0.0 }, layer: 0 })
+        f.pieces.push(Piece { at: box(0.0, 0.0, f.w, f.h), kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: f.shine(), w: 0.0, h: 0.0 }, layer: 0 })
     }
     for i in 0..2u64 {
         let id = if i == 0 { f.film } else { f.film2 }
@@ -541,7 +560,7 @@ fn Face.drawn_film(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
 }
 
 /// How strong the light on the ground is.
-pub fn Face.shine(f: Face) -> f64 { if !f.s.set.glows { return 0.0 }; let there = if f.th().light { 0.2 } else { 0.22 }; 0.16 + (there - 0.16) * f.work }
+pub fn Face.shine(f: Face) -> f64 { if !f.s.set.glows { return 0.0 }; let there = if f.th().light { 0.2 } else { 0.22 }; 0.44 + (there - 0.44) * f.work }
 
 /// The line between the film as it was and as it is, with a word on either side.
 fn Face.wiped(mut f: Face, sh: ui.Window, v: f64) needs { ui.WindowHost } {
@@ -690,12 +709,13 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let on = f.bar_tint()
     let lib = f.libraried()
     let mid = HEAD * 0.5
-    f.fill(box(0.0, 0.0, f.w, HEAD), f.bar())
-    f.fill(box(0.0, HEAD - 1.0, f.w, 1.0), Fill { tint: kuro.mix(on, th.text, 0.09) })
+    // At home there is nothing but the painting behind the buttons.
+    let home = lib && f.s.homed
+    if !home { f.fill(box(0.0, 0.0, f.w, HEAD), f.bar()); f.fill(box(0.0, HEAD - 1.0, f.w, 1.0), Fill { tint: kuro.mix(on, th.text, 0.09) }) }
     let right = f.w - 8.0
-    let goes: Vec<u64> = if lib { [4, 2, 5, 1] } else { [4, 3, 2, 1] }
+    let goes: Vec<u64> = if home { [4, 2] } else if lib { [4, 2, 5, 1] } else { [4, 3, 2, 1] }
     for i in goes { if f.w > 560.0 || i == 4 || i == 1 { right -= 30.0; f.go(mut sh, right, i); right -= 2.0 } }
-    if lib && f.w > 640.0 {
+    if lib && !home && f.w > 640.0 {
         right -= 30.0
         let b = box(right, (HEAD - 28.0) * 0.5, 30.0, 28.0)
         if f.button_icon(mut sh, b, "sort", f.s.shelf.order != "name", .Key('O')) { f.tip(sh, b.x + 15.0, HEAD + 4.0, "Sorted by ${f.s.shelf.order}", "O") }
@@ -703,18 +723,11 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     }
     right -= 14.0
     let x = f.lead
-    if lib && f.s.mode is .Search {
-        let at = box(x, 5.0, std.f64.min(380.0, std.f64.max(right - x, 120.0)), HEAD - 11.0)
-        f.fill(at, Fill { tint: kuro.mix(on, th.text, 0.09), corner: 8.0 })
-        f.zone(at, .Card)
-        f.field(mut sh, at, "find", "A name, mkv, 4k, >10min, <500mb", "${f.s.shelf.shown.len()} of ${f.s.shelf.all.len()}")
-        return
-    }
+    if home { return }
     if !lib { f.go(mut sh, x, 0); x += 38.0 }
     let here = if lib { f.s.shelf.dir.clone() } else { std.path.parent(f.s.facts.path) ?? "" }
     let folder = std.path.file_name(here) ?? "Films"
-    let n = 0u64
-    for i in f.s.shelf.shown { if !f.s.shelf.all[i].folder { n += 1 } }
+    let n = f.s.shelf.shown.len()
     if lib {
         let t = if n == 0 { "No films" } else if n == 1 { "1 film" } else { "$n films" }
         if !f.s.shelf.sift.is_empty() { t = "$n with “${f.s.shelf.sift}”" }
@@ -725,7 +738,7 @@ fn Face.head(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     }
     let at: u64 = 0
     let films: u64 = 0
-    for i in f.s.shelf.shown { if !f.s.shelf.all[i].folder { films += 1; if f.s.shelf.all[i].path == f.s.facts.path { at = films } } }
+    for i in f.s.shelf.shown { films += 1; if f.s.shelf.all[i].path == f.s.facts.path { at = films } }
     let of = if at > 0 && films > 1 { "$at of $films" } else { "" }
     let on2 = wide(sh, of, 12.0, SANS)
     let room = right - x - on2 - 26.0
@@ -797,7 +810,7 @@ fn Face.foot(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
         if f.over(.Loud) { f.fill(box(vx + line * v - 5.0, mid - 5.0, 10.0, 10.0), Fill { tint: th.strong, corner: 5.0, lift: 0.12 }); f.tip(sh, vx + line * 0.5, up, "Volume ${(v * 100.0).round().to_u64()}", "j k") }
         f.zone(at, .Loud)
         let q = box(vx - 38.0, mid - 14.0, 30.0, 28.0)
-        if f.button_icon(mut sh, q, if v <= 0.0 { "mute" } else { "sound" }, false, .Key('M')) { f.tip(sh, q.x + 15.0, up, if f.s.muted { "Sound on" } else { "Mute" }, "M") }
+        if f.button_icon(mut sh, q, if v <= 0.0 { "mute" } else { "sound" }, false, .Key('m')) { f.tip(sh, q.x + 15.0, up, if f.s.muted { "Sound on" } else { "Mute" }, "m") }
         end = q.x - 10.0
     }
     // How fast it is.
@@ -864,7 +877,7 @@ fn Face.line(mut f: Face, sh: ui.Window, at: Box4, y: f64, dur: f64) needs { ui.
 }
 
 /// The dial for the speed, over the bar at the foot.
-pub fn Face.dial_at(f: Face) -> Box4 { let w = std.f64.min(560.0, f.w - 24.0); box(((f.w - w) * 0.5).round(), f.h - FOOT - (if f.work > 0.5 { f.low - FOOT } else { 0.0 }) - 162.0, w, 150.0) }
+pub fn Face.dial_at(f: Face) -> Box4 { let w = std.f64.min(560.0, f.w - 24.0); box(((f.w - w) * 0.5).round(), f.h - FOOT - std.f64.max(f.low - FOOT, 0.0) - 162.0, w, 150.0) }
 pub fn Face.dial_line(f: Face) -> (f64, f64) { let b = f.dial_at(); (b.x + 24.0, b.w - 48.0) }
 
 fn Face.dial(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {

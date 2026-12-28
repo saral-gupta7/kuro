@@ -505,7 +505,7 @@ pub fn play(s: Screen, orders: std.sync.Channel<Order>, now: Shared<Mutex<Now>>)
     let idle = false
     while on {
         let pool2 = Mac.hold()
-        let wait: u64 = if !idle { 0 } else if e.going { 6_000_000 } else { 120_000_000 }
+        let wait: u64 = if !idle { 0 } else if e.going { 6_000_000 } else if e.pieces.len() == 0 { 2_000_000_000 } else { 250_000_000 }
         let mail: Vec<Order> = []
         if idle { if std.sync.Channel.recv_timeout(orders, wait) is .Ok(o) { mail.push(o) } }
         let _ = std.sync.Channel.drain(orders, mut mail)
