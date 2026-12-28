@@ -4,7 +4,8 @@
 
 Kuro 0.4.0 runs on Macs with Apple silicon and macOS 15 or later. The download is 15 MB, and the installed app 25 MB. It never goes online.
 
-- [Website](https://kuro.srlgpta.xyz/): what it does, its keys, memory measurements, questions
+- [Website](https://kuro.srlgpta.xyz/): what it does, memory measurements, questions
+- [Keys](https://kuro.srlgpta.xyz/keys): every key and command
 - [Download](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg): disk image for Apple silicon
 
 ## What it does

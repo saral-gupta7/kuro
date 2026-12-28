@@ -32,7 +32,7 @@
 <body>
 <header class="top">
   <a class="name" href="#top"><img src="assets/icon.png" width="30" height="30" alt="">Kuro</a>
-  <nav aria-label="Page"><a href="#does">What it does</a><a href="#keys">Keys</a><a href="#questions">Questions</a><a class="button small-b" href="kuro-macos-arm64.dmg" download>Download</a></nav>
+  <nav aria-label="Page"><a href="#does">What it does</a><a class="stay" href="/keys">Keys</a><a href="#questions">Questions</a><a class="button small-b" href="kuro-macos-arm64.dmg" download>Download</a></nav>
 </header>
 
 <main>
@@ -127,16 +127,6 @@
   <table><thead><tr><th scope="col"><span class="quiet">Film</span></th><th scope="col">Kuro</th><th scope="col">mpv</th></tr></thead><tbody><tr><th scope="row">1080p H.264</th><td><i class="k" style="--v:0.2966"></i><span>113 MB</span></td><td><i style="--v:0.4016"></i><span>153 MB</span></td></tr><tr><th scope="row">2K VP9</th><td><i class="k" style="--v:0.2546"></i><span>97 MB</span></td><td><i style="--v:0.2808"></i><span>107 MB</span></td></tr><tr><th scope="row">4K HDR</th><td><i class="k" style="--v:0.7034"></i><span>268 MB</span></td><td><i style="--v:1.0000"></i><span>381 MB</span></td></tr></tbody></table>
 </section>
 
-<section class="part keys" id="keys">
-  <h2>The keys you already know</h2>
-  <div class="cols">
-    <div><h3>Watch</h3><dl><div><dt><kbd>space</kbd></dt><dd>Play, or rest</dd></div><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>Five seconds back, or on</dd></div><div><dt><kbd>H</kbd><kbd>L</kbd></dt><dd>One picture back, or on</dd></div><div><dt><kbd>w</kbd><kbd>b</kbd></dt><dd>Next scene, the one before</dd></div><div><dt><kbd>/</kbd></dt><dd>The films in this folder</dd></div><div><dt><kbd>c</kbd></dt><dd>Tiles, or a compact list</dd></div><div><dt><kbd>g/</kbd></dt><dd>Search what is said</dd></div><div><dt><kbd>f</kbd><kbd>m</kbd></dt><dd>Fill the screen, mute</dd></div></dl></div>
-    <div><h3>Change</h3><dl><div><dt><kbd>dd</kbd></dt><dd>Cut this scene</dd></div><div><dt><kbd>u</kbd><kbd>^R</kbd></dt><dd>Undo, redo</dd></div><div><dt><kbd>.</kbd></dt><dd>The same again</dd></div><div><dt><kbd>qa</kbd><kbd>@a</kbd></dt><dd>Record keys, play them</dd></div><div><dt><kbd>r</kbd><kbd>F</kbd></dt><dd>Turn, mirror</dd></div><div><dt><kbd>=</kbd></dt><dd>Level the sound</dd></div><div><dt><kbd>\</kbd></dt><dd>Before and after</dd></div></dl></div>
-    <div><h3>Command</h3><dl><div><dt><kbd>:g/silence/d</kbd></dt><dd>Take out every silence</dd></div><div><dt><kbd>:w a.mp4 &lt;25M</kbd></dt><dd>Export to fit a size</dd></div><div><dt><kbd>:gif</kbd></dt><dd>Make a GIF</dd></div><div><dt><kbd>:w burn</kbd></dt><dd>Burn the subtitles in</dd></div><div><dt><kbd>:vs</kbd></dt><dd>Compare two films</dd></div><div><dt><kbd>:argdo w .mp4</kbd></dt><dd>Do it to many</dd></div><div><dt><kbd>yit</kbd></dt><dd>Copy the words in a picture</dd></div></dl></div>
-  </div>
-  <p class="small">There are more, and <kbd>?</kbd> shows them all. <kbd>:map</kbd> changes any of them, <kbd>:theme</kbd> changes the colours.</p>
-</section>
-
 <section class="part split2 ask" id="questions">
   <h2>Questions</h2>
   <div>
@@ -144,7 +134,7 @@
     <details><summary><h3>Is Kuro free?</h3></summary><p>Yes, the download is free. There is no account to make, and the app never goes online.</p></details>
     <details><summary><h3>Which Macs does it run on?</h3></summary><p>Macs with Apple silicon, on macOS 15 or later. There is no version for Intel Macs, Windows or Linux.</p></details>
     <details><summary><h3>Which video formats does Kuro play?</h3></summary><p>MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, TS, MXF, OGV and 3GP, with H.264, HEVC, VP9, AV1 or ProRes inside, in HDR as well. It exports MP4, MOV, MKV and GIF, and the sound alone as M4A, WAV or FLAC.</p></details>
-    <details><summary><h3>Do I have to know Vim?</h3></summary><p>No. Press ? for every key, or : to find anything by its name. The buttons work with a mouse too. If you do know Vim, dd cuts a scene, u undoes it, and qa records what you do next.</p></details>
+    <details><summary><h3>Do I have to know Vim?</h3></summary><p>No. Press ? for <a href="/keys">every key</a>, or : to find anything by its name. The buttons work with a mouse too. If you do know Vim, dd cuts a scene, u undoes it, and qa records what you do next.</p></details>
     <details><summary><h3>Does editing change my film?</h3></summary><p>No. Kuro never writes to the film you opened. Cuts, colours and speed stay a list of changes until you export, and an export is always a new file.</p></details>
     <details><summary><h3>How does Kuro differ from mpv?</h3></summary><p>Both play nearly anything from the keyboard. Kuro also edits: cuts, colour, speed, crops, subtitles and export are in the same window. In our own test it used less memory too, 113 MB against 153 MB for a 1080p film.</p></details>
     <details><summary><h3>Why does macOS warn me the first time?</h3></summary><p>Kuro isn’t signed with an Apple certificate yet. Try to open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway. After that it opens like any other app.</p></details>
@@ -155,7 +145,7 @@
   <div class="screen"><img src="assets/end.webp" alt="Golden flowers hanging from a mountain in the sun, from the film Spring" width="2048" height="858" loading="lazy">
     <div class="over"><h2>Roll your own film.</h2><p class="act"><a class="button" href="kuro-macos-arm64.dmg" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10M7.8 10.6 12 14.8l4.2-4.2M5 19.2h14"/></svg>Download Kuro 0.4</a></p><p>15 MB to download, 25 MB installed. Apple silicon, macOS 15 or later. <a href="#questions">First time opening it?</a></p></div>
   </div>
-  <footer><p>Written in <a href="https://github.com/anomalyco/blood">Blood</a>.</p><p>The film is <a href="https://studio.blender.org/films/spring/">Spring</a> by Blender Studio, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened, recoloured and shown inside Kuro.</p></footer>
+  <footer><p><a href="/keys">Every key</a>. Written in <a href="https://github.com/anomalyco/blood">Blood</a>.</p><p>The film is <a href="https://studio.blender.org/films/spring/">Spring</a> by Blender Studio, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened, recoloured and shown inside Kuro.</p></footer>
 </section>
 </main>
 <svg class="quiet" aria-hidden="true"><filter id="amber" color-interpolation-filters="sRGB"><feColorMatrix values="1.1 .04 0 0 .02  .02 1 0 0 .01  0 .04 .74 0 0  0 0 0 1 0"/></filter><filter id="cold" color-interpolation-filters="sRGB"><feColorMatrix values=".76 .08 .02 0 0  .02 .95 .05 0 0  0 .1 1.12 0 .02  0 0 0 1 0"/></filter></svg>
