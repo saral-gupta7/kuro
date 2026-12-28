@@ -144,3 +144,34 @@ test "a press on a tile opens it, and ⌘ chooses it" {
         sh.close()
     }
 }
+
+test "the compact list: the first press chooses, the next opens" {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.FsSys, std.sys.SystemFs, reel.Mac, reel.Av } {
+        let sh = ui.Window.open(1200.0, 676.0, "Kuro", .Dark, .Headless { scale: ui.BackingScale.Retina2x })
+        let sc = ui.Scene.open<Msg>(256, 1200.0, 676.0)
+        let a = window(["out/films"])
+        a.f.lay(mut sh)
+        settle(mut sc, a)
+        ui.dispatch(mut sc, mut a, Msg.Start)
+        let (kx, ky) = middle(a, .Lay(1))
+        press(mut sc, mut a, mut sh, kx, ky)
+        assert a.f.s.set.compact && a.f.s.shelf.cols == 1 && a.f.s.shelf.page > 3
+        a.f.s.asks.clear()
+        let (x, y) = middle(a, .Tile(3))
+        press(mut sc, mut a, mut sh, x, y)
+        assert a.f.s.shelf.at == 3 && a.f.s.asks.len() == 0
+        press(mut sc, mut a, mut sh, x, y)
+        assert a.f.s.asks.len() == 1 && a.f.s.asks[0] is .Open
+        // The one that is chosen is always in sight.
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "G" })
+        let (_, low) = middle(a, .Tile(a.f.s.shelf.at))
+        assert low > 40.0 && low < 676.0
+        // Larger and smaller are for tiles.
+        let had = a.f.s.set.tiles
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Char { ch: 45u32 }, mods: ui.Mods { cmd: true } })
+        assert a.f.s.set.tiles == had
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "c" })
+        assert !a.f.s.set.compact && a.f.s.shelf.cols > 1
+        sh.close()
+    }
+}

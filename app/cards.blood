@@ -776,7 +776,7 @@ fn Face.notice(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     if f.still || !f.s.set.moves { f.heard_by = to } else if f.heard_by != to { f.heard_by = kuro.clampf(f.heard_by + (if there { dt / 150.0 } else { 0.0 - dt / 120.0 }), 0.0, 1.0); f.more = true }
     let th = f.th()
     f.layer = TOPMOST
-    let low = f.h - (if f.s.mode is .Welcome { 0.0 } else if f.libraried() { FOOT } else { std.f64.max(f.low, FOOT * f.barred()) }) - 18.0
+    let low = f.h - (if f.s.mode is .Welcome { 0.0 } else if f.libraried() { if f.s.set.compact && !f.s.homed { 0.0 } else { FOOT } } else { std.f64.max(f.low, FOOT * f.barred()) }) - 18.0
     // The keys of something that isn't finished.
     if !wait.is_empty() && f.heard_by <= 0.0 {
         let n = wide(sh, wait, 12.5, MONO)
@@ -813,10 +813,34 @@ fn Face.library(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let th = f.th()
     f.fill(box(0.0, 0.0, f.w, f.h), Fill { tint: th.ground, alpha: if f.glassy() { 0.5 } else { 1.0 } })
     let n = f.s.shelf.shown.len()
-    if f.s.homed { f.start(mut sh) } else { f.sheet(mut sh, n) }
+    // With nothing in it, both are the same.
+    let list = f.s.set.compact && n > 0
+    if f.s.homed { f.start(mut sh) } else if list { f.lines(mut sh, n) } else { f.sheet(mut sh, n) }
     f.layer = BARS
     f.head(mut sh)
-    if !f.s.homed { f.sheet_foot(mut sh, n) }
+    if !f.s.homed && !list { f.sheet_foot(mut sh, n) }
+}
+
+/// How far the library is scrolled, with rows `step` apart between `top` and `view_`. The film that is chosen stays in
+/// view with `more` room round it, but only when the choice was what moved.
+fn Face.roll(mut f: Face, cols: u64, step: f64, top: f64, view_: f64, more: f64) {
+    let n = f.s.shelf.shown.len()
+    let rows = (n + cols - 1) / cols
+    f.lib_all = std.f64.max(rows.to_f64() * step + top + 8.0 - view_, 0.0)
+    let place = "${f.s.shelf.dir} ${f.s.set.compact}"
+    let mark = std.hash.xxh64("$place $cols", f.s.shelf.at * 100000 + n)
+    if mark != f.lib_of {
+        let first = f.lib_dir != place
+        f.lib_of = mark
+        f.lib_dir = place
+        let y = (f.s.shelf.at / cols).to_f64() * step
+        if y - more < f.lib_to { f.lib_to = y - more } else if y + step + more > f.lib_to + view_ - top { f.lib_to = y + step + more - view_ + top }
+        f.lib_to = kuro.clampf(f.lib_to, 0.0, f.lib_all)
+        if first { f.lib_top = f.lib_to; f.lib_speed = 0.0 }
+    }
+    f.lib_to = kuro.clampf(f.lib_to, 0.0, f.lib_all)
+    if f.still || !f.s.set.moves { f.lib_top = f.lib_to }
+    f.lib_top = kuro.clampf(f.lib_top, 0.0, f.lib_all)
 }
 
 fn Face.sheet(mut f: Face, mut sh: ui.Window, n: u64) needs { ui.WindowHost } {
@@ -827,30 +851,15 @@ fn Face.sheet(mut f: Face, mut sh: ui.Window, n: u64) needs { ui.WindowHost } {
     // Never so many that they can't be told apart.
     cols = std.num.clamp(cols, 1, std.num.max((f.w / 130.0).to_u64(), 1))
     f.s.shelf.cols = cols
+    f.s.shelf.page = 3
     let cw = (f.w - pad * 2.0 - gap * (cols - 1).to_f64()) / cols.to_f64()
     let inner = 8.0
     let tw = cw - inner * 2.0
     let tall = (tw * 9.0 / 16.0).round()
     let step = tall + inner + 48.0
-    let rows = (n + cols - 1) / cols
     let top = HEAD + 14.0
     let view_ = f.h - FOOT
-    f.lib_all = std.f64.max(rows.to_f64() * step + top + 8.0 - view_, 0.0)
-    // The one that is chosen stays in view with some room round it, but only when the choice was what moved.
-    let mark = std.hash.xxh64("${f.s.shelf.dir} $cols", f.s.shelf.at * 100000 + n)
-    if mark != f.lib_of {
-        let first = f.lib_dir != f.s.shelf.dir
-        f.lib_of = mark
-        f.lib_dir = f.s.shelf.dir.clone()
-        let y = (f.s.shelf.at / cols).to_f64() * step
-        let more = std.f64.min(step * 0.45, std.f64.max((view_ - top - step) * 0.5, 0.0))
-        if y - more < f.lib_to { f.lib_to = y - more } else if y + step + more > f.lib_to + view_ - top { f.lib_to = y + step + more - view_ + top }
-        f.lib_to = kuro.clampf(f.lib_to, 0.0, f.lib_all)
-        if first { f.lib_top = f.lib_to }
-    }
-    f.lib_to = kuro.clampf(f.lib_to, 0.0, f.lib_all)
-    if f.still || !f.s.set.moves { f.lib_top = f.lib_to }
-    f.lib_top = kuro.clampf(f.lib_top, 0.0, f.lib_all)
+    f.roll(cols, step, top, view_, std.f64.min(step * 0.45, std.f64.max((view_ - top - step) * 0.5, 0.0)))
     for i in 0..n {
         let x = pad + (i % cols).to_f64() * (cw + gap)
         let y = top + (i / cols).to_f64() * step - f.lib_top

@@ -8,7 +8,7 @@ pub struct Film {
     pub left: f64 = 0.0
 }
 
-pub struct Shelf { pub dir: str = "", pub all: Vec<Film> = [], pub shown: Vec<u64> = [], pub at: u64 = 0, pub cols: u64 = 3, pub sift: str = "", pub order: str = "name", pub rev: u64 = 0 }
+pub struct Shelf { pub dir: str = "", pub all: Vec<Film> = [], pub shown: Vec<u64> = [], pub at: u64 = 0, pub cols: u64 = 3, pub page: u64 = 3, pub sift: str = "", pub order: str = "name", pub rev: u64 = 0 }
 
 const ENDINGS: [str; 36] = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg", "m2v", "vob", "ogv", "3gp", "3g2", "mxf", "asf", "divx", "f4v", "rm", "rmvb", "y4m", "ivf", "gif", "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "aiff", "wma"]
 

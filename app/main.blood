@@ -1,7 +1,7 @@
 /// Opens the window, listens, and keeps it true.
 namespace kuroapp
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 
 @derive(Copy, Eq)
 pub enum Poke { Down, Move, Up }
@@ -169,7 +169,7 @@ fn App.piece(a: App, mut v: ui.View<Msg>, i: u64, light: bool) {
     let moves = a.f.s.set.moves && !a.f.still
     if !way.is_empty() && moves {
         // The ring in the library goes calmly, so that the eye can follow; the rest is there at once.
-        let t = if way == "tile" { CALMLY } else { ui.motion.INSTANT }
+        let t = if way == "tile" || way == "line" { CALMLY } else { ui.motion.INSTANT }
         let drift = a.f.pieces[i].drift
         at = box(v.spring("$way.x", at.x.to_f32(), t).to_f64(), v.spring("$way.y", (at.y - drift).to_f32(), t).to_f64() + drift, v.spring("$way.w", at.w.to_f32(), t).to_f64(), v.spring("$way.h", at.h.to_f32(), t).to_f64())
     }
@@ -791,7 +791,7 @@ fn App.send_looks(mut a: App) {
         if file < a.f.s.files.len() {
             let t = (src / 2.0).round() * 2.0
             let k = key_of(a.f.s.files[file], t)
-            if k != a.sampling && (!a.f.s.playing || a.sampling == 0) { a.sampling = k; a.looking.push(SAMPLE); a.looks += 1; a.eyes.push(Eye.Still { path: a.f.s.files[file].clone(), at: t, key: SAMPLE }) }
+            if k != a.sampling && (!a.f.s.playing || a.sampling == 0) { a.sampling = k; a.looking.push(SAMPLE); a.looks += 1; a.eyes.push(Eye.Still { path: a.f.s.files[file].clone(), at: t, key: SAMPLE, most: SMALL }) }
         }
     }
     for r in a.f.runs.clone() {
@@ -806,11 +806,12 @@ fn App.send_looks(mut a: App) {
         if has(a.looking, q.2) { continue }
         a.looking.push(q.2)
         a.looks += 1
-        a.eyes.push(Eye.Still { path: q.0, at: q.1, key: q.2 })
+        a.eyes.push(Eye.Still { path: q.0, at: q.1, key: q.2, most: SMALL })
     }
     for d in a.f.peeks.clone() { if a.looks < 2 && !a.f.s.folder_at(d).is_some() && !has(a.looking, key_of(d, -2.0)) { a.looking.push(key_of(d, -2.0)); a.looks += 1; a.eyes.push(Eye.Folders { root: d.clone(), deep: false }) } }
     // One place at a time: the Mac may ask first whether Kuro is allowed to look there.
     if a.scans.len() > 0 && !a.scan_out && a.looks < 2 { a.scan_out = true; a.looks += 1; a.eyes.push(Eye.Folders { root: a.scans[0].clone(), deep: true }) }
+    if a.f.large is .Some(q) { if a.looks < 2 && !has(a.looking, q.2) { a.looking.push(q.2); a.looks += 1; a.eyes.push(Eye.Still { path: q.0, at: q.1, key: q.2, most: LARGE }) } }
     let tiles = a.f.tiles.clone()
     // To sift by length or size, all of them have to be known.
     if a.f.libraried() && tiles.len() == 0 && (!a.f.s.shelf.sift.is_empty() || a.f.s.shelf.order == "length") { for q in a.f.s.shelf.all { if !q.known && !a.f.has(key_of(q.path, -1.0)) { tiles.push(q.path.clone()); break } } }
@@ -1222,7 +1223,7 @@ fn App.chord(mut a: App, ch: u32, shift: bool, sh: ui.Window) needs { std.sys.Fs
     let themes = was is .Menu && a.f.s.rack is .Themes
     if ch == '0' || ch == '-' || ch == '=' || ch == '+' {
         let more = ch == '=' || ch == '+'
-        if a.f.libraried() { a.f.s.more_tiles(if ch == '0' { 2 - a.f.s.set.tiles.to_i64() } else if more { -1 } else { 1 }) } else if a.f.s.mode is .Fine { if ch == '0' { let i = a.f.s.stride; a.f.s.set_stride(i) } else { a.f.s.zoom_fine(if more { 0.66 } else { 1.5 }) } } else { a.f.s.zoom_by(if ch == '0' { 0.001 } else if more { 1.25 } else { 0.8 }) }
+        if a.f.libraried() { if !a.f.s.set.compact { a.f.s.more_tiles(if ch == '0' { 2 - a.f.s.set.tiles.to_i64() } else if more { -1 } else { 1 }) } } else if a.f.s.mode is .Fine { if ch == '0' { let i = a.f.s.stride; a.f.s.set_stride(i) } else { a.f.s.zoom_fine(if more { 0.66 } else { 1.5 }) } } else { a.f.s.zoom_by(if ch == '0' { 0.001 } else if more { 1.25 } else { 0.8 }) }
         return
     }
     if was is .Search | .Rename | .Sure | .Help | .Export || was is .Menu && !(a.f.s.rack is .Folders) { a.key(kuro.ESC); if a.f.s.mode is .Export { a.key(kuro.ESC) } }
@@ -1335,7 +1336,9 @@ fn App.press_on(mut a: App, h: Hit, clicks: u32, add: bool, sh: ui.Window) needs
         .Last => if a.f.last is .Some((p, _)) { a.f.s.asks.push(.Open([p.clone()])) }
         .Size(i) => { a.f.s.set.tiles = i; a.f.s.rev += 1 }
         .Dress(i) => { a.f.s.set.theme = i; a.f.s.rev += 1 }
-        .Tile(i) => { a.f.s.shelf.at = i; if add { a.key('x'); a.f.s.shelf.at = i } else if a.f.s.mode is .Library { a.f.s.enter_film() } }
+        .Lay(i) => a.f.s.lay_out(i == 1)
+        // In the list the first press chooses, and the next one opens.
+        .Tile(i) => { let was = a.f.s.shelf.at; a.f.s.shelf.at = i; a.f.s.rev += 1; if a.f.s.set.compact && i != was && !add { return }; if add { a.key('x'); a.f.s.shelf.at = i } else if a.f.s.mode is .Library { a.f.s.enter_film() } }
         .Outside => { if a.f.s.mode is .Export { a.f.s.naming = false }; a.key(kuro.ESC) }
         .Yes => if a.f.s.mode is .Export { a.f.s.export() } else { a.key(kuro.ENTER) }
         .No => a.key('n')

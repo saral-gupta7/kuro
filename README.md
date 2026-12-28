@@ -46,6 +46,7 @@
 - **Words.** Load, search, move, save or burn in subtitles, and copy the text you see in a picture.
 - **Export.** Choose format, quality, size, codec and sound, or name a size and have it made to fit.
 - **Find your films.** Home shows the folders with films in them. `/` lists the films in the one you are in.
+- **Tiles or compact.** `c` turns the library into a compact list, with a large picture of the film and its facts beside it.
 - **Make it yours.** 29 themes, a calm mode, a window of glass, and `:map` for any key.
 
 <table>
@@ -57,13 +58,16 @@
     <td><img src="design/screens/precise.jpg" alt="Going through a film one picture at a time" /></td>
     <td><img src="design/screens/speed.jpg" alt="The dial for the speed" /></td>
   </tr>
+  <tr>
+    <td colspan="2"><img src="design/screens/compact.jpg" alt="The compact library: a list of films, with the chosen one beside it" /></td>
+  </tr>
 </table>
 
 ## Install
 
 You need a Mac with Apple silicon and macOS 15 or later. There is no version for Intel Macs, Windows or Linux.
 
-1. Download [kuro-macos-arm64.dmg](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg) (15 MB).
+1. Download [kuro-macos-arm64.dmg](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg) (15 MB). Installed, it takes 25 MB.
 2. Open it and drag **Kuro** into **Applications**.
 3. Open Kuro. The first time, macOS will block it.
 
@@ -121,6 +125,21 @@ These are the ones to begin with. `?` in Kuro has them all.
 </details>
 
 <details>
+<summary><b>The library</b></summary>
+
+| Key | Action |
+|---|---|
+| `c` | Tiles, or a compact list with the film beside it |
+| `h` `j` `k` `l` | Go through the films. In the list `l` opens one |
+| `Enter` | Play it, or join those that are chosen |
+| `x` `a` | Choose it, choose all |
+| `O` | Sort |
+| `r` `d` | Rename, move to the Bin |
+| `s` | Two that are chosen, side by side |
+
+</details>
+
+<details>
 <summary><b>Picture by picture</b> (<code>t</code> starts and stops)</summary>
 
 | Key | Action |
@@ -164,6 +183,7 @@ These are the ones to begin with. `?` in Kuro has them all.
 | `:sub file` | Load subtitles. `:w burn` puts them into the picture |
 | `:vs file` | Compare with another film |
 | `:argdo w .mp4` | Do it to all the films that are chosen |
+| `:compact` | The library as a list, or as tiles |
 | `:theme` | Change the colours |
 
 ## Formats
@@ -184,7 +204,7 @@ What each app keeps in memory while a film fills the screen:
 | 2K VP9 | 97 MB | 107 MB |
 | 4K HDR | 268 MB | 381 MB |
 
-Medians of three runs on an M2 Pro with 16 GB, December 2026: Kuro 0.3.0 against mpv 0.42 with hardware decoding. The app takes 24 MB on disk.
+Medians of three runs on an M2 Pro with 16 GB, December 2026: Kuro 0.3.0 against mpv 0.42 with hardware decoding. The app takes 25 MB on disk.
 
 ## Privacy and your files
 
@@ -224,7 +244,7 @@ rm -r ~/.config/kuro         # only if you made a configuration file
 
 ## Build from source
 
-You need a Mac with Apple silicon, Xcode’s command line tools, Python 3, `ninja`, `nasm` and `pkg-config`, and [Blood](https://github.com/anomalyco/blood). Version 0.3.0 was built with Blood 0.0.23.
+You need a Mac with Apple silicon, Xcode’s command line tools, Python 3, `ninja`, `nasm` and `pkg-config`, and [Blood](https://github.com/anomalyco/blood). Version 0.4.0 was built with Blood 0.0.23.
 
 ```sh
 scripts/ffmpeg.sh      # once: fetches FFmpeg and dav1d, and builds the slim library Kuro uses

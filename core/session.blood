@@ -180,7 +180,7 @@ pub struct Session {
 }
 
 @derive(Copy)
-pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2, pub glass: bool = false, pub looks: bool = true }
+pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2, pub glass: bool = false, pub compact: bool = false, pub looks: bool = true }
 
 pub fn Session.say(mut s: Session, t: str) { s.note = t.clone(); s.bad = false; s.rev += 1 }
 pub fn Session.warn(mut s: Session, t: str) { s.note = t.clone(); s.bad = true; s.rev += 1 }

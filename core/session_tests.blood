@@ -154,7 +154,8 @@ test "the list behind the colon" {
         if s.asks[s.asks.len() - 1] is .Make { wish, .. } { assert wish.to == "/films/walk edited.mp4" } else { assert false }
         type_in(mut s, ":settings<cr>"); assert s.rack is .Settings
         let was = s.set.resume
-        type_in(mut s, "jjjjjjl"); assert s.set.resume != was
+        type_in(mut s, "jjjjjjl"); assert s.set.compact
+        type_in(mut s, "jl"); assert s.set.resume != was
         type_in(mut s, "<esc>"); assert s.mode is .Watch
         type_in(mut s, "?"); assert s.mode is .Help
         type_in(mut s, "<esc>"); assert s.mode is .Watch
@@ -195,6 +196,17 @@ test "the library" {
         type_in(mut s, "n"); assert s.mode is .Library && s.sure.len() == 0
         type_in(mut s, "<esc>GO"); assert s.rack is .Orders
         type_in(mut s, "<down><cr>"); assert s.shelf.order == "newest"
+        // As a list there is one below the other, l opens, and it is so the next time as well.
+        type_in(mut s, "ggc"); assert s.set.compact
+        s.shelf.cols = 1
+        type_in(mut s, "jjh"); assert s.shelf.at == 2 && s.mode is .Library
+        s.shelf.page = 5
+        type_in(mut s, "<c-d>"); assert s.shelf.at == 7
+        s.asks.clear()
+        type_in(mut s, "l"); assert s.asks.len() == 1 && s.asks[0] is .Open
+        type_in(mut s, ":compact<cr>"); assert !s.set.compact && s.mode is .Library
+        type_in(mut s, ":set compact on<cr>"); assert s.set.compact
+        type_in(mut s, "c"); assert !s.set.compact
         // Backspace goes nowhere.
         type_in(mut s, "<bs>"); assert s.mode is .Library && s.shelf.dir == DIR
     }

@@ -6,7 +6,7 @@ pub enum Eye {
     /// What a film is, and a picture of it for its tile.
     Know(str)
     /// The picture nearest to a time that is quickly had. `key` is what the window calls it.
-    Still { path: str, at: f64, key: u64 }
+    Still { path: str, at: f64, key: u64, most: u64 }
     /// Eight pictures from number `from` on, every `each`th.
     Pics { path: str, from: u64, each: u64, key: u64 }
     /// One moment as large as it is.
@@ -30,6 +30,8 @@ pub enum Seen {
 /// How large the small pictures are, in pixels.
 pub const SMALL: u64 = 300
 const TILE: u64 = 640
+/// The one beside the list.
+pub const LARGE: u64 = 1200
 
 pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { reel.Av, reel.Mac, std.sys.Fs } {
     let kept: Vec<reel.Peek> = []
@@ -51,14 +53,14 @@ pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { 
                 let _ = std.sync.Channel.send(back, Seen.Known { path, about: move about, img: move img })
             }
             .Folders { root, deep } => { let all: Vec<kuro.Folder> = if deep { kuro.find_folders(root) } else { [kuro.peek_folder(root)] }; let _ = std.sync.Channel.send(back, Seen.Folders { all: move all, root, deep }) }
-            .Still { path, at, key } => {
+            .Still { path, at, key, most } => {
                 if of != path || kept.len() == 0 {
                     for p in mut kept { p.shut() }
                     kept = []
                     of = path.clone()
                     if reel.Peek.open(path, true) is .Some(p) { kept.push(move p) }
                 }
-                let img: Option<image.Image> = if kept.len() > 0 { kept[0].at(at, SMALL, false) } else { .None }
+                let img: Option<image.Image> = if kept.len() > 0 { kept[0].at(at, most, false) } else { .None }
                 let _ = std.sync.Channel.send(back, Seen.Still { key, img: move img })
             }
             .Pics { path, from, each, key } => {
