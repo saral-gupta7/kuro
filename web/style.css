@@ -122,6 +122,7 @@ summary h3 { font-size: 17px; letter-spacing: -.012em }
 .kinds div, .few div { display: grid; grid-template-columns: 5.6em 1fr; gap: 14px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--rule); font-size: 15px } .kinds dd, .few dd { margin: 0 } .kinds dt { color: var(--muted) } .kinds dd { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink) }
 @media (min-width: 861px) {
   .asked { --list: 38%; min-height: 470px; padding-right: calc(100% - var(--list)) }
+  .asked details { scroll-margin-top: calc(150px + var(--i) * 59px) } /* a link to a question shows the whole answer */
   summary { padding: 17px 18px; margin-right: 18px; border-radius: 11px; transition: background .15s } summary h3 { color: var(--text); font-weight: 400; transition: color .15s }
   [open] > summary { background: #17161412 } [open] h3 { color: var(--ink); font-weight: 500 }
   .answer { position: absolute; inset: 0 0 0 var(--list); display: flex; flex-direction: column; justify-content: space-between; gap: 30px; background: #fff; border-radius: var(--round); padding: clamp(26px, 3vw, 46px) } .answer > p { font-size: clamp(20px, 1.75vw, 25px); line-height: 1.42; letter-spacing: -.014em; max-width: 30em }
