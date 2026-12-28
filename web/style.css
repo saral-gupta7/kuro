@@ -113,12 +113,26 @@ td i { display: inline-block; vertical-align: middle; height: 10px; border-radiu
 #export dl, #commands dl { columns: 1 } :is(#export, #commands) dl > div { grid-template-columns: 11.5em 1fr }
 .allkeys footer { border-top: 1px solid var(--rule) }
 
-details { border-bottom: 1px solid var(--rule) } details:first-child { border-top: 1px solid var(--rule) }
-summary { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 17px 0; cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none }
+/* questions: a list, and the answer to the one that is chosen beside it, as in Kuro's compact library */
+.asked { position: relative; margin-top: 30px }
+summary { display: flex; justify-content: space-between; align-items: center; gap: 20px; cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none }
 summary h3 { font-size: 17px; letter-spacing: -.012em }
-summary::after { content: ""; width: 12px; height: 12px; flex: none; background: linear-gradient(var(--ink) 0 0) center / 12px 1.5px no-repeat, linear-gradient(var(--ink) 0 0) center / 1.5px 12px no-repeat; transition: background-size .35s var(--ease) } details[open] summary::after { background-size: 12px 1.5px, 1.5px 0 }
-details p { padding: 0 40px 22px 0; max-width: 42em }
-details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size .2s var(--ease), opacity .15s ease, content-visibility .2s allow-discrete } details[open]::details-content { block-size: auto; opacity: 1; transition-duration: .28s, .24s, .28s }
+.answer > p { color: var(--ink); text-wrap: pretty }
+.answer ol { counter-reset: n; list-style: none; padding: 0 } .answer li { counter-increment: n; display: flex; gap: 14px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--rule); font-size: 16px } .answer li::before { content: counter(n); color: var(--muted); font-variant-numeric: tabular-nums }
+.kinds div, .few div { display: grid; grid-template-columns: 5.6em 1fr; gap: 14px; align-items: baseline; padding: 11px 0; border-top: 1px solid var(--rule); font-size: 15px } .kinds dd, .few dd { margin: 0 } .kinds dt { color: var(--muted) } .kinds dd { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink) }
+@media (min-width: 861px) {
+  .asked { --list: 38%; min-height: 470px; padding-right: calc(100% - var(--list)) }
+  summary { padding: 17px 18px; margin-right: 18px; border-radius: 11px; transition: background .15s } summary h3 { color: var(--text); font-weight: 400; transition: color .15s }
+  [open] > summary { background: #17161412 } [open] h3 { color: var(--ink); font-weight: 500 }
+  .answer { position: absolute; inset: 0 0 0 var(--list); display: flex; flex-direction: column; justify-content: space-between; gap: 30px; background: #fff; border-radius: var(--round); padding: clamp(26px, 3vw, 46px) } .answer > p { font-size: clamp(20px, 1.75vw, 25px); line-height: 1.42; letter-spacing: -.014em; max-width: 30em }
+  .moves .asked:not(.now) [open] .answer > * { animation: enter .26s var(--ease) backwards } .moves .asked:not(.now) [open] .answer > p + * { animation-delay: .04s }
+}
+@media (min-width: 861px) and (hover: hover) { summary:hover h3 { color: var(--ink) } details:not([open]) > summary:hover { background: #17161408 } }
+@media (max-width: 860px) {
+  details { border-bottom: 1px solid var(--rule) } details:first-child { border-top: 1px solid var(--rule) } summary { padding: 17px 0 } .answer { padding-bottom: 20px } .answer > p + * { margin-top: 16px } .answer > p { color: var(--text) }
+  summary::after { content: ""; width: 12px; height: 12px; flex: none; background: linear-gradient(var(--ink) 0 0) center / 12px 1.5px no-repeat, linear-gradient(var(--ink) 0 0) center / 1.5px 12px no-repeat; transition: background-size .25s var(--ease) } details[open] summary::after { background-size: 12px 1.5px, 1.5px 0 }
+  details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size .2s var(--ease), opacity .15s ease, content-visibility .2s allow-discrete } details[open]::details-content { block-size: auto; opacity: 1; transition-duration: .28s, .24s, .28s }
+}
 
 .last { padding: clamp(90px, 12vw, 170px) var(--pad) 0 }
 .last .screen > img { min-height: 440px; object-fit: cover }
@@ -148,7 +162,7 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6p
   #tint > img { height: 300px; object-fit: cover; object-position: 48% 50% } .chips { max-width: calc(100% - 20px); overflow-x: auto; justify-content: flex-start; scrollbar-width: none }
   .chips { font-size: 12.5px; gap: 0 } .chips button, .worn span { padding: 6px 8px }
   .quietly { aspect-ratio: 1.5 } #out { aspect-ratio: auto }
-  .under { flex-wrap: wrap } details p { padding-right: 16px } th:first-child { width: 30% } td span { white-space: nowrap } td i { display: block; width: calc(100% * var(--v)); margin-bottom: 6px }
+  .under { flex-wrap: wrap } th:first-child { width: 30% } td span { white-space: nowrap } td i { display: block; width: calc(100% * var(--v)); margin-bottom: 6px }
 }
 /* colours and fades stay, nothing travels */
 @media (prefers-reduced-motion: reduce) {

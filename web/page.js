@@ -230,5 +230,20 @@ document.fonts.ready.then(() => demos.pace.draw())
 const up = new IntersectionObserver(all => { for (const e of all) if (e.isIntersecting) { e.target.classList.add('seen'); up.unobserve(e.target) } }, { threshold: .15 })
 for (const el of all('.say, .part > .bench, .part > .screen, .two article, .shots, table, .last .screen')) { if (el.tagName !== 'TABLE') el.classList.add('rise'); up.observe(el) }
 
+// ---- questions: beside a list there is always an answer, and the arrows go through it
+{
+  const box = $('.asked'), them = all('details', box), aside = matchMedia('(min-width: 861px)')
+  const ask = (d, now) => { box.classList.toggle('now', !!now); d.open = true }
+  for (const d of them) $('summary', d).onclick = e => { box.classList.toggle('now', !e.detail); if (aside.matches && d.open) e.preventDefault() }
+  box.onkeydown = e => {
+    const by = { ArrowDown: 1, ArrowUp: -1 }[e.key], i = them.indexOf(e.target.closest('summary')?.parentElement)
+    if (!by || i < 0) return
+    e.preventDefault(); const d = them[clamp(i + by, 0, them.length - 1)]; $('summary', d).focus(); if (aside.matches) ask(d, true)
+  }
+  aside.onchange = () => { if (aside.matches && !them.some(d => d.open)) ask(them[0], true) }
+  const linked = () => { const d = them.find(d => '#' + d.id === location.hash); if (d) { ask(d); box.scrollIntoView({ block: 'center' }) } }
+  addEventListener('hashchange', linked); $('.over a[href="#first"]').addEventListener('click', () => setTimeout(linked)); linked()
+}
+
 // The keys moved to a page of their own.
 if (location.hash === '#keys') location.replace('/keys')

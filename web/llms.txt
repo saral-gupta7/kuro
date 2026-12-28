@@ -85,4 +85,4 @@ Both play nearly anything from the keyboard. Kuro also edits: cuts, colour, spee
 
 ### Why does macOS warn me the first time?
 
-Kuro isn’t signed with an Apple certificate yet. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. After that it opens like any other app.
+Kuro isn’t signed with an Apple certificate yet, so macOS asks you once. Try to open Kuro, and close the warning. Go to System Settings, then Privacy & Security. Scroll down to Kuro and choose Open Anyway. After that it opens like any other app.
