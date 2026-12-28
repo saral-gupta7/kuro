@@ -1,26 +1,249 @@
-# Kuro
+<p align="center">
+  <img src="assets/icon.svg" width="104" alt="Kuro icon" />
+</p>
 
-A video player and editor for the Mac, worked with Vim keys. Written in [Blood](https://github.com/anomalyco/blood);
-FFmpeg reads the files, and the Mac's own decoder, screen and speakers do the rest.
+<h1 align="center">Kuro</h1>
 
-`?` shows every key, `:` everything there is to do. Films are never changed: `:w name.mp4` makes a new one.
+<p align="center">
+  A fast video player for the Mac that you can edit with, worked with Vim’s keys.<br />
+  Free, and written in <a href="https://github.com/anomalyco/blood">Blood</a>.
+</p>
 
-- Home (`gh`, `⇧⌘H`, or `-` in a folder) shows the folders that have films in them. Type a name, or a path.
-- A film opens as large as the screen. `f` makes the window small again, and large; the green button is the Mac's own
-  full screen.
-- `/` lists the films in the folder. `g/` searches what is said.
-- `gx` exports, with everything to choose from: format, quality, size, pictures a second, codec, sound.
-- `gs` opens the dial for the speed, 0.05× to 100×. `<` `>` do it without the dial, `g=` goes to normal and back.
-- `t` is Precise: `h l` go by one picture, `j k` choose the step. `120G` is picture 120, `i` and `o` mark a stretch.
-- `v` edits, `K` is for the colours, `m` is quiet, `F` mirrors.
-- `⌘G` makes the window of glass, `⌘.` is calm: the bars go when nothing is touched. `:theme` shows the themes.
+<p align="center">
+  <a href="https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg"><b>Download for Mac</b></a> ·
+  <a href="https://kuro.srlgpta.xyz">Website</a> ·
+  <a href="#keyboard-shortcuts">Keys</a> ·
+  <a href="#build-from-source">Build it</a>
+</p>
 
-    scripts/ffmpeg.sh     builds the slim FFmpeg, once: one library for the player and the exporter
-    scripts/mac.sh        makes dist/Kuro.app and the .dmg
-    scripts/smoke.sh      uses the finished app on films of every kind and checks what comes out
-    blood test core       and reel, app
+<p align="center">
+  <a href="https://kuro.srlgpta.xyz"><img src="design/header.webp" width="1000" alt="A film playing: a girl and her dog look out over a mountain valley" /></a>
+</p>
 
-`core` is what Kuro knows (keys, cuts, colours, exports), `reel` plays films, `app` is the window, `web` the page about it.
-Settings and own keys go into `~/.config/kuro/kurorc`: `set step 10`, `map X :2:00<cr>`.
+## Contents
 
-The pictures in `design/screens` show *Spring* by Blender Studio, CC BY 4.0.
+- [Features](#features)
+- [Install](#install)
+- [Getting started](#getting-started)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Commands](#commands)
+- [Formats](#formats)
+- [Memory](#memory)
+- [Privacy and your files](#privacy-and-your-files)
+- [Configuration](#configuration)
+- [Uninstall](#uninstall)
+- [Build from source](#build-from-source)
+- [Credits](#credits)
+
+## Features
+
+- **Play nearly anything.** MP4, MOV, MKV, WebM, AVI and more, in HDR as well. A film opens as large as the screen.
+- **Cut by scene.** Kuro finds the scenes. `dd` takes one out, `u` brings it back.
+- **Go picture by picture.** One picture at a time, or any step up to ten minutes.
+- **Any speed.** From 0.05× to 100×, and voices keep their pitch.
+- **Colour.** Exposure, contrast, saturation, warmth and filters, with before and after side by side.
+- **Take out silences.** `:g/silence/d` removes every pause. `:g/word/d` removes the lines with a word in them.
+- **Words.** Load, search, move, save or burn in subtitles, and copy the text you see in a picture.
+- **Export.** Choose format, quality, size, codec and sound, or name a size and have it made to fit.
+- **Find your films.** Home shows the folders with films in them. `/` lists the films in the one you are in.
+- **Make it yours.** 29 themes, a calm mode, a window of glass, and `:map` for any key.
+
+<table>
+  <tr>
+    <td><img src="design/screens/edit.jpg" alt="Editing, with a scene selected in the strip" /></td>
+    <td><img src="design/screens/colour.jpg" alt="Sliders and filters beside the film" /></td>
+  </tr>
+  <tr>
+    <td><img src="design/screens/precise.jpg" alt="Going through a film one picture at a time" /></td>
+    <td><img src="design/screens/speed.jpg" alt="The dial for the speed" /></td>
+  </tr>
+</table>
+
+## Install
+
+You need a Mac with Apple silicon and macOS 15 or later. There is no version for Intel Macs, Windows or Linux.
+
+1. Download [kuro-macos-arm64.dmg](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg) (15 MB).
+2. Open it and drag **Kuro** into **Applications**.
+3. Open Kuro. The first time, macOS will block it.
+
+Kuro is **not signed with an Apple Developer certificate and has not been notarised by Apple**, so macOS asks you to decide. To allow it:
+
+1. Close the warning.
+2. Open **System Settings**, then **Privacy & Security**.
+3. Scroll down to the message about Kuro and click **Open Anyway**.
+
+Apple describes the same steps in [Safely open apps on your Mac](https://support.apple.com/en-us/102445). There is no automatic updater: new versions appear on the website.
+
+## Getting started
+
+1. Kuro opens on **Home**. Choose a folder, or type a name or a path.
+2. `Space` plays and pauses, `h` and `l` go back and on, `f` makes the window small and large again.
+3. `v` starts editing, `K` is for colour, `t` goes picture by picture, `gs` opens the dial for the speed.
+4. `gx` exports. It always makes a new file.
+5. `?` shows every key, and `:` everything there is to do.
+
+You don’t have to know Vim, and the main actions have buttons too.
+
+To open films from a terminal, turn on **Command line tool** in Settings (`⌘,`):
+
+```sh
+kuro                 # the folder you are in
+kuro ~/Movies        # another folder
+kuro film.mkv        # a film
+```
+
+## Keyboard shortcuts
+
+These are the ones to begin with. `?` in Kuro has them all.
+
+<details open>
+<summary><b>Watching</b></summary>
+
+| Key | Action |
+|---|---|
+| `Space` | Play, or rest |
+| `h` `l` | Five seconds back, or on |
+| `H` `L` | One picture back, or on |
+| `w` `b` | The next scene, the one before |
+| `j` `k` | Softer, louder |
+| `<` `>` | Slower, faster |
+| `gs` `g=` | The dial for the speed; normal speed and back |
+| `gg` `G` `50%` | The beginning, the end, halfway |
+| `f` `m` | Fill the screen, mute |
+| `/` | The films in this folder |
+| `g/` | Search what is said |
+| `S` `A` | Subtitles, sound tracks |
+| `s` `yit` | Save this picture, copy the words in it |
+| `gh` or `⇧⌘H` | Home |
+| `⌘.` `⌘G` | Calm, glass |
+
+</details>
+
+<details>
+<summary><b>Picture by picture</b> (<code>t</code> starts and stops)</summary>
+
+| Key | Action |
+|---|---|
+| `h` `l` | One step. `H` and `L` are ten |
+| `k` `j` | Smaller steps, down to one picture, or larger |
+| `120G` | Picture 120 |
+| `i` `o` | Where a stretch begins, and ends |
+| `d` `y` `c` | Cut it, copy it, make a file of it |
+
+</details>
+
+<details>
+<summary><b>Changing a film</b></summary>
+
+| Key | Action |
+|---|---|
+| `v` | Edit: move the selection with `h` `l`, make it longer or shorter with `w` `b` |
+| `dd` | Cut this scene |
+| `d` `w` | Cut to the next scene, or any other way |
+| `u` `⌃R` `.` | Undo, redo, the same again |
+| `K` | Colour: `j` `k` choose a slider, `h` `l` move it |
+| `!` | Filters |
+| `\` | Before and after |
+| `r` `F` | Turn, mirror |
+| `=` | Level the sound |
+| `gy` `gp` | Carry colours and shape to another film |
+| `qa` `q` `@a` | Record keys, stop, play them |
+
+</details>
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `:w film.mp4 <25M` | Export at once, made to fit a size. Also `720p`, `30fps`, `silent` |
+| `:gif` | Make a GIF |
+| `:audio` | Save only the sound |
+| `:trim 0:10 0:20` | Keep only a stretch |
+| `:g/silence/d` | Take out every silence |
+| `:sub file` | Load subtitles. `:w burn` puts them into the picture |
+| `:vs file` | Compare with another film |
+| `:argdo w .mp4` | Do it to all the films that are chosen |
+| `:theme` | Change the colours |
+
+## Formats
+
+| | Formats |
+|---|---|
+| **Play** | MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, TS, MXF, OGV and 3GP, with H.264, HEVC, VP9, AV1 or ProRes inside, and sound files |
+| **Subtitles** | SRT, VTT, ASS and SSA, beside the film or inside it |
+| **Export** | MP4, MOV, MKV, GIF, M4A, WAV and FLAC, with H.264 or HEVC |
+
+## Memory
+
+What each app keeps in memory while a film fills the screen:
+
+| Film | Kuro | mpv |
+|---|---|---|
+| 1080p H.264 | 113 MB | 153 MB |
+| 2K VP9 | 97 MB | 107 MB |
+| 4K HDR | 268 MB | 381 MB |
+
+Medians of three runs on an M2 Pro with 16 GB, December 2026: Kuro 0.3.0 against mpv 0.42 with hardware decoding. The app takes 24 MB on disk.
+
+## Privacy and your files
+
+- **It never goes online.** There is no account, no analytics and no updater, and FFmpeg is built without its networking.
+- **Films are never changed.** Cuts, colours and speed are a list of changes until you export, and an export never writes over a file that is there.
+- **Deleting moves a film to the Bin**, where you can restore it.
+- **It looks for films** in Movies, Downloads, Desktop and Documents. macOS asks you first, and **Look for films** in Settings turns it off.
+
+Kuro keeps its settings, the folders you opened, and where you were in each film with its changes in `~/.local/state/kuro`. It is not sandboxed, and nobody independent has audited it.
+
+To check the networking yourself, run this. It should print nothing:
+
+```sh
+cd /Applications/Kuro.app/Contents
+nm -u MacOS/kuro MacOS/ffmpeg Frameworks/libfilm.dylib | grep -iE "socket|getaddrinfo|URLSession|CFNetwork|nw_"
+```
+
+## Configuration
+
+Settings are under `⌘,` and themes under `⌘T`. If you prefer a file, Kuro runs the commands in `~/.config/kuro/kurorc` when it starts, one on each line:
+
+```
+" Lines that start with a quotation mark are comments
+set step 10
+theme arrakis
+map X :2:00<cr>
+```
+
+## Uninstall
+
+Turn off **Command line tool** in Settings if you use it, then move Kuro to the Bin. To remove its data as well:
+
+```sh
+rm -r ~/.local/state/kuro    # settings, and the changes to your films that you haven't exported
+rm -r ~/.config/kuro         # only if you made a configuration file
+```
+
+## Build from source
+
+You need a Mac with Apple silicon, Xcode’s command line tools, Python 3, `ninja`, `nasm` and `pkg-config`, and [Blood](https://github.com/anomalyco/blood). Version 0.3.0 was built with Blood 0.0.23.
+
+```sh
+scripts/ffmpeg.sh      # once: fetches FFmpeg and dav1d, and builds the slim library Kuro uses
+blood test core        # and reel, app
+scripts/mac.sh         # makes dist/Kuro.app and dist/kuro-macos-arm64.dmg
+scripts/smoke.sh       # uses the finished app on films of every kind, and checks what comes out
+```
+
+| Folder | Contents |
+|---|---|
+| `core/` | What Kuro knows: keys, cuts, colours, exports |
+| `reel/` | Playing films, with FFmpeg and the Mac’s own decoder, screen and speakers |
+| `app/` | The window and everything drawn in it |
+| `assets/` | Icon, typefaces and theme paintings |
+| `scripts/` | Build scripts |
+| `web/` | The website: plain files, with no build |
+
+## Credits
+
+The film in the pictures and on the website is [Spring](https://studio.blender.org/films/spring/) by Blender Studio, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened, recoloured and shown inside Kuro.
+
+Kuro uses [FFmpeg](https://ffmpeg.org) under the LGPL 2.1, as a library of its own inside the app, and [dav1d](https://code.videolan.org/videolan/dav1d) under the BSD licence. [Geist](https://vercel.com/font) and [Newsreader](https://github.com/productiontype/Newsreader) are under the SIL Open Font License. Their licences are in `Kuro.app/Contents/Resources/licences`.

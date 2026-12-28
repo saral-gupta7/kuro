@@ -2,107 +2,163 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kuro, a video player and editor for the Mac</title>
-<meta name="description" content="Kuro plays, cuts, colours and exports video on the Mac, all from the keyboard, with Vim's keys.">
-<meta name="theme-color" content="#0b0b0d">
-<link rel="icon" href="assets/icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kuro: a video player and editor for the Mac, with Vim’s keys</title>
+<meta name="description" content="Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 24 MB app. Free to download.">
+<link rel="canonical" href="https://kuro.srlgpta.xyz/">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="theme-color" content="#f5f4f1">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kuro">
+<meta property="og:title" content="Kuro: a video player and editor for the Mac, with Vim’s keys">
+<meta property="og:description" content="Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 24 MB app. Free to download.">
+<meta property="og:url" content="https://kuro.srlgpta.xyz/">
+<meta property="og:image" content="https://kuro.srlgpta.xyz/assets/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A girl and her dog above a mountain valley, playing in Kuro">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/icon.png" type="image/png" sizes="256x256">
+<link rel="apple-touch-icon" href="assets/icon-512.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="preload" href="assets/Geist-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/hero.webp" as="image" imagesrcset="assets/hero-900.webp 860w, assets/hero.webp 1600w" imagesizes="(max-width: 860px) 60vw, 96vw" fetchpriority="high">
+<link rel="preload" href="assets/Geist-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script>document.documentElement.className=matchMedia("(prefers-reduced-motion: reduce)").matches?"js":"js moves"</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://kuro.srlgpta.xyz/#site","url":"https://kuro.srlgpta.xyz/","name":"Kuro","description":"Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 24 MB app. Free to download.","inLanguage":"en"},{"@type":"WebPage","@id":"https://kuro.srlgpta.xyz/#page","url":"https://kuro.srlgpta.xyz/","name":"Kuro: a video player and editor for the Mac, with Vim’s keys","isPartOf":{"@id":"https://kuro.srlgpta.xyz/#site"},"about":{"@id":"https://kuro.srlgpta.xyz/#app"},"primaryImageOfPage":"https://kuro.srlgpta.xyz/assets/card.jpg","datePublished":"2026-12-28","dateModified":"2026-12-28","inLanguage":"en"},{"@type":"SoftwareApplication","@id":"https://kuro.srlgpta.xyz/#app","name":"Kuro","url":"https://kuro.srlgpta.xyz/","description":"Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 24 MB app. Free to download.","applicationCategory":"MultimediaApplication","applicationSubCategory":"Video player and editor","operatingSystem":"macOS 15 or later","processorRequirements":"Apple silicon","softwareVersion":"0.3.0","fileSize":"15MB","downloadUrl":"https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg","image":"https://kuro.srlgpta.xyz/assets/icon-512.png","screenshot":["https://kuro.srlgpta.xyz/assets/kuro-precise.webp","https://kuro.srlgpta.xyz/assets/kuro-cut.webp","https://kuro.srlgpta.xyz/assets/kuro-colour.webp","https://kuro.srlgpta.xyz/assets/kuro-speed.webp","https://kuro.srlgpta.xyz/assets/kuro-export.webp"],"offers":{"@type":"Offer","price":0,"priceCurrency":"USD"},"featureList":["Vim keys for playing and editing","Frame-by-frame stepping","Scene detection and cutting","Removing silences","Colour sliders and filters","Playback speed from 0.05× to 100×","Subtitles: load, search, burn in","Export to MP4, MOV, MKV, GIF, M4A, WAV and FLAC"]},{"@type":"FAQPage","@id":"https://kuro.srlgpta.xyz/#questions","isPartOf":{"@id":"https://kuro.srlgpta.xyz/#page"},"mainEntity":[{"@type":"Question","name":"What is Kuro?","acceptedAnswer":{"@type":"Answer","text":"Kuro is a video player and editor for the Mac, worked from the keyboard with Vim’s keys. It plays a film, cuts it, colours it, changes its speed and exports it, in one app of 24 MB. The name is Japanese for black."}},{"@type":"Question","name":"Is Kuro free?","acceptedAnswer":{"@type":"Answer","text":"Yes, the download is free. There is no account to make, and the app never goes online."}},{"@type":"Question","name":"Which Macs does it run on?","acceptedAnswer":{"@type":"Answer","text":"Macs with Apple silicon, on macOS 15 or later. There is no version for Intel Macs, Windows or Linux."}},{"@type":"Question","name":"Which video formats does Kuro play?","acceptedAnswer":{"@type":"Answer","text":"MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, TS, MXF, OGV and 3GP, with H.264, HEVC, VP9, AV1 or ProRes inside, in HDR as well. It exports MP4, MOV, MKV and GIF, and the sound alone as M4A, WAV or FLAC."}},{"@type":"Question","name":"Do I have to know Vim?","acceptedAnswer":{"@type":"Answer","text":"No. Press ? for every key, or : to find anything by its name. The buttons work with a mouse too. If you do know Vim, dd cuts a scene, u undoes it, and qa records what you do next."}},{"@type":"Question","name":"Does editing change my film?","acceptedAnswer":{"@type":"Answer","text":"No. Kuro never writes to the film you opened. Cuts, colours and speed stay a list of changes until you export, and an export is always a new file."}},{"@type":"Question","name":"How does Kuro differ from mpv?","acceptedAnswer":{"@type":"Answer","text":"Both play nearly anything from the keyboard. Kuro also edits: cuts, colour, speed, crops, subtitles and export are in the same window. In our own test it used less memory too, 113 MB against 153 MB for a 1080p film."}},{"@type":"Question","name":"Why does macOS warn me the first time?","acceptedAnswer":{"@type":"Answer","text":"Kuro isn’t signed with an Apple certificate yet. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. After that it opens like any other app."}}]}]}</script>
 </head>
 <body>
 <header class="top">
-  <a class="name" href="#"><img src="assets/icon.png" width="28" height="28" alt="">Kuro</a>
-  <nav><a href="#keys">Keys</a><a href="#themes">Themes</a><a href="#weight">Weight</a><a class="get" href="#get">Download</a></nav>
+  <a class="name" href="#top"><img src="assets/icon.png" width="30" height="30" alt="">Kuro</a>
+  <nav aria-label="Page"><a href="#does">What it does</a><a href="#keys">Keys</a><a href="#questions">Questions</a><a class="button small-b" href="kuro-macos-arm64.dmg" download>Download</a></nav>
 </header>
 
 <main>
-<section class="hero">
-  <h1>Lights down.</h1>
-  <p>Kuro plays, cuts, colours and exports video on the Mac. Everything is a key away, and the keys are Vim’s.</p>
-
-  <div class="stage">
-    <canvas class="glow" width="12" height="6" aria-hidden="true"></canvas>
-    <div class="seat">
-    <div class="player" id="player" tabindex="0" aria-label="A small Kuro. Click it, then use the keys below.">
-      <canvas class="inner" width="12" height="6" aria-hidden="true"></canvas>
-      <div class="bar head"><i class="dots"><b></b><b></b><b></b></i><span>Movies</span><em>/</em><strong>Spring.webm</strong></div>
-      <div class="film"><video id="film" src="assets/spring.mp4" poster="assets/spring.jpg" muted loop playsinline preload="metadata"></video><div class="said" aria-live="polite"></div></div>
-      <div class="bar foot">
+<section class="hero" id="top">
+  <div class="intro">
+    <h1>A video player<br>you can edit with.</h1>
+    <div>
+      <p>Kuro plays nearly any film on your Mac, then cuts, colours and exports it. Your hands stay on the keyboard, and the keys are Vim’s.</p>
+      <p class="act"><a class="button" href="kuro-macos-arm64.dmg" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10M7.8 10.6 12 14.8l4.2-4.2M5 19.2h14"/></svg>Download for Mac</a><span>Free. Apple silicon, macOS 15 or later.</span></p>
+    </div>
+  </div>
+  <div class="seat">
+    <div class="screen player demo" id="player" data-demo="player" tabindex="0" role="group" aria-label="A film playing. The keys below work on it.">
+      <img class="first" src="assets/hero.webp" srcset="assets/hero-900.webp 860w, assets/hero.webp 1600w" sizes="(max-width: 860px) 60vw, 96vw" width="1600" height="670" fetchpriority="high" alt="">
+      <video id="film" src="assets/spring.mp4" width="1920" height="804" muted loop playsinline preload="none" aria-label="A girl and her dog above a mountain valley, from the film Spring by Blender Studio"></video>
+      <div class="said" aria-live="polite"></div>
+      <div class="foot">
         <button data-key=" " aria-label="Play or pause"><svg viewBox="0 0 24 24"><path class="p1" d="M8.2 5.4 18.6 12 8.2 18.6Z"/><path class="p2" d="M8.6 5.8V18.2M15.4 5.8V18.2"/></svg></button>
         <time>0:00</time>
-        <div class="line" role="slider" aria-label="Place in the film" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><u></u></div>
-        <time class="all">0:00</time>
-        <span class="speed">1×</span>
+        <div class="line" role="slider" tabindex="0" aria-label="Place in the film" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><u></u></div>
+        <time class="all">0:12</time>
+        <span class="rate">1×</span>
         <button data-key="f" aria-label="Fill the page"><svg viewBox="0 0 24 24"><path d="M4.5 9V4.5H9M15 4.5H19.5V9M19.5 15V19.5H15M9 19.5H4.5V15"/></svg></button>
       </div>
     </div>
+  </div>
+  <div class="keysrow" data-for="player"><span>It works here too:</span><button data-key=" "><kbd>space</kbd>play</button><button data-key="h"><kbd>h</kbd>back</button><button data-key="l"><kbd>l</kbd>on</button><button data-key="&lt;"><kbd>&lt;</kbd>slower</button><button data-key="&gt;"><kbd>&gt;</kbd>faster</button><button data-key="F"><kbd>F</kbd>mirror</button><button data-key="f"><kbd>f</kbd>fill</button></div>
+</section>
+
+<section class="part" id="does" aria-labelledby="cut-h">
+  <div class="say"><h2 id="cut-h">Cut it by scene</h2><p>Kuro finds the scenes for you. <kbd>dd</kbd> takes one out, <kbd>u</kbd> brings it back, and the film itself is never touched.</p></div>
+  <div class="bench demo" id="cut" data-demo="cut" tabindex="0" role="group" aria-label="Scenes of a film to cut">
+    <div class="view"><img src="assets/cut-1.webp" alt="A scene from the film Spring" width="1400" height="586" loading="lazy"><div class="said" aria-live="polite"></div></div>
+    <div class="strip"><button class="clip" style="--s:4.2" data-n="1" data-s="4.2" aria-label="Scene 1"><img src="assets/cut-1.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:3.1" data-n="2" data-s="3.1" aria-label="Scene 2"><img src="assets/cut-2.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:6.4" data-n="3" data-s="6.4" aria-label="Scene 3"><img src="assets/cut-3.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:2.8" data-n="4" data-s="2.8" aria-label="Scene 4"><img src="assets/cut-4.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:3.6" data-n="5" data-s="3.6" aria-label="Scene 5"><img src="assets/cut-5.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:5.2" data-n="6" data-s="5.2" aria-label="Scene 6"><img src="assets/cut-6.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:2.4" data-n="7" data-s="2.4" aria-label="Scene 7"><img src="assets/cut-7.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:3.0" data-n="8" data-s="3.0" aria-label="Scene 8"><img src="assets/cut-8.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:6.0" data-n="9" data-s="6.0" aria-label="Scene 9"><img src="assets/cut-9.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button><button class="clip" style="--s:4.6" data-n="10" data-s="4.6" aria-label="Scene 10"><img src="assets/cut-10.webp" alt="" loading="lazy" decoding="async" width="1400" height="586"></button></div>
+    <div class="under"><span class="len"></span><div class="keysrow"><button data-key="h" class="pair"><kbd>h</kbd></button><button data-key="l"><kbd>l</kbd>choose</button><button data-key="dd"><kbd>dd</kbd>cut</button><button data-key="u"><kbd>u</kbd>undo</button></div></div>
+  </div>
+</section>
+
+<section class="part two">
+  <article>
+    <div class="bench demo" id="fine" data-demo="fine" tabindex="0" role="group" aria-label="A film, one picture at a time">
+      <div class="view"><canvas width="900" height="378" role="img" aria-label="A foxglove opening, picture by picture"></canvas></div>
+      <div class="frames" aria-hidden="true"><canvas width="1200" height="96"></canvas></div>
+      <div class="under"><span class="len"></span><div class="keysrow"><button data-key="h" class="pair"><kbd>h</kbd></button><button data-key="l"><kbd>l</kbd>one picture</button></div></div>
     </div>
-  </div>
-
-  <ul class="try" aria-label="Keys to try">
-    <li><button data-key=" "><kbd>space</kbd>play</button></li>
-    <li><button data-key="h"><kbd>h</kbd>back</button></li>
-    <li><button data-key="l"><kbd>l</kbd>on</button></li>
-    <li><button data-key="<"><kbd>&lt;</kbd>slower</button></li>
-    <li><button data-key=">"><kbd>&gt;</kbd>faster</button></li>
-    <li><button data-key="F"><kbd>F</kbd>mirror</button></li>
-    <li><button data-key="f"><kbd>f</kbd>fill</button></li>
-  </ul>
-  <p class="hint">This one is real. Try the keys.</p>
+    <h2>One picture at a time</h2><p>Go through a film a single picture at a time, or by any step up to ten minutes. <kbd>120G</kbd> goes to picture 120.</p>
+  </article>
+  <article>
+    <div class="bench demo" id="pace" data-demo="pace" tabindex="0" role="group" aria-label="A dial for the speed">
+      <div class="view"><video src="assets/cloud.mp4" poster="assets/cloud.webp" width="1100" height="460" muted loop playsinline preload="none" aria-label="Clouds rolling through a valley"></video></div>
+      <div class="dial" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="0.05" aria-valuemax="100" aria-valuenow="1"><canvas width="1200" height="96"></canvas></div>
+      <div class="under"><span class="len">1×</span><div class="keysrow"><button data-key="h"><kbd>h</kbd>slower</button><button data-key="l"><kbd>l</kbd>faster</button><button data-key="="><kbd>=</kbd>normal</button></div></div>
+    </div>
+    <h2>From 0.05× to 100×</h2><p>Turn the dial, or type a number. Voices keep their pitch, so a lecture at 2.5× still sounds like a person.</p>
+  </article>
 </section>
 
-<section class="keys" id="keys">
-  <div class="shots">
-    <img src="assets/home.jpg" alt="Home, with the folders that have films in them" class="on" width="1600" height="901">
-    <img src="assets/list.jpg" alt="The films in the folder, as a list over the film" loading="lazy" width="1600" height="1003">
-    <img src="assets/fine.jpg" alt="Precise, with a strip of single pictures" loading="lazy" width="1600" height="1003">
-    <img src="assets/edit.jpg" alt="Editing, with a scene selected in the strip" loading="lazy" width="1600" height="1003">
-    <img src="assets/colour.jpg" alt="Sliders and filters beside the film" loading="lazy" width="1600" height="1003">
-    <img src="assets/speed.jpg" alt="The dial for the speed" loading="lazy" width="1600" height="1003">
-    <img src="assets/export.jpg" alt="The export card, with format, quality and size" loading="lazy" width="1600" height="1003">
-  </div>
-  <ol class="list">
-    <li class="on"><button><kbd>gh</kbd><b>Home</b><span>Folders with films in them are already there. Type a name or a path for any other.</span></button></li>
-    <li><button><kbd>/</kbd><b>Find</b><span>The films in the folder, by name, kind, size or length.</span></button></li>
-    <li><button><kbd>t</kbd><b>Precise</b><span>One picture at a time, or any step up to ten minutes.</span></button></li>
-    <li><button><kbd>v</kbd><b>Cut</b><span>Scenes are found for you. Take out, keep, join, undo.</span></button></li>
-    <li><button><kbd>K</kbd><b>Colour</b><span>Light, contrast, warmth and a few good filters.</span></button></li>
-    <li><button><kbd>gs</kbd><b>Speed</b><span>From 0.05× to 100×, and the voice keeps its pitch.</span></button></li>
-    <li><button><kbd>gx</kbd><b>Export</b><span>Format, quality, size, codec and sound. The film itself is never changed.</span></button></li>
-  </ol>
-</section>
-
-<section class="themes" id="themes">
-  <div class="paintings" aria-hidden="true"></div>
-  <div class="over">
-    <h2>Twenty-nine ways to dress it</h2>
-    <p>Each theme brings its own painting. Point at one and this page wears it.</p>
-    <div class="names"></div>
+<section class="part" aria-labelledby="colour-h">
+  <div class="say"><h2 id="colour-h">Colour it, and compare</h2><p>Exposure, contrast, saturation, warmth and a few good filters. <kbd>\</kbd> puts before and after side by side.</p></div>
+  <div class="screen demo" id="tint" data-demo="tint" tabindex="0" role="group" aria-label="A film before and after a filter">
+    <img src="assets/light.webp" alt="A girl lit by a glowing branch, from the film Spring" width="2048" height="858" loading="lazy">
+    <img class="after" src="assets/light.webp" alt="" width="2048" height="858" loading="lazy">
+    <div class="split" role="slider" tabindex="0" aria-label="Before and after" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+    <div class="chips"><button data-look="none">None</button><button data-look="noir">Noir</button><button data-look="silver">Silver</button><button data-look="faded">Faded</button><button data-look="amber">Amber</button><button data-look="cold">Cold</button><button data-look="vivid">Vivid</button></div>
   </div>
 </section>
 
-<section class="weight" id="weight">
-  <h2>Light on its feet</h2>
-  <p>Memory while a film fills the screen, next to mpv.</p>
-  <div class="bars"><!--BARS-->
-    <div><b>1080p H.264</b><span class="k" style="--v:0.297">Kuro 113 MB</span><span style="--v:0.402">mpv 153 MB</span></div>
-    <div><b>2K VP9</b><span class="k" style="--v:0.255">Kuro 97 MB</span><span style="--v:0.281">mpv 107 MB</span></div>
-    <div><b>4K HDR</b><span class="k" style="--v:0.703">Kuro 268 MB</span><span style="--v:1.000">mpv 381 MB</span></div><!--/BARS-->
-  </div>
-  <p class="small">Medians of three runs on an M2 Pro with 16 GB, each window as large as the screen. mpv 0.42 with hardware decoding.</p>
+<section class="part two">
+  <article>
+    <div class="bench demo quietly" id="hushed" data-demo="hushed" tabindex="0" role="group" aria-label="Taking the silence out of a recording">
+      <div class="wave" aria-hidden="true"></div>
+      <div class="under"><span class="len"></span><div class="keysrow"><button data-key="Enter"><kbd class="cmd">:g/silence/d</kbd></button><button data-key="u"><kbd>u</kbd>undo</button></div></div>
+    </div>
+    <h2>Take out every silence</h2><p>One line, and the pauses are gone. The same line with a word in it takes out every sentence that says it.</p>
+  </article>
+  <article>
+    <div class="bench demo" id="out" data-demo="out" tabindex="0" role="group" aria-label="The export card">
+      <div class="card"><div class="ch"><img src="assets/cut-10.webp" alt="" width="1400" height="586" loading="lazy"><b>Spring <span class="ext">.mp4</span></b></div><dl></dl></div>
+      <div class="under"><span class="len">Always a new file</span><div class="keysrow"><button data-key="j" class="pair"><kbd>j</kbd></button><button data-key="k"><kbd>k</kbd>line</button><button data-key="h" class="pair"><kbd>h</kbd></button><button data-key="l"><kbd>l</kbd>change</button></div></div>
+    </div>
+    <h2>Export what you need</h2><p>MP4, MOV, MKV, a GIF, or only the sound. Name a size, as in <kbd>:w film.mp4 &lt;25M</kbd>, and it is made to fit.</p>
+  </article>
 </section>
 
-<section class="get" id="get">
-  <img src="assets/icon.png" width="96" height="96" alt="Kuro’s icon: a black play sign with the sun rising behind it">
-  <h2>Kuro 0.3</h2>
-  <a class="button" href="kuro-macos-arm64.dmg" download>Download for Mac</a>
-  <p class="small">For Apple silicon, macOS 15 or later. 15 MB to download, 24 MB installed. It never goes online.<br>It isn’t signed with an Apple certificate yet, so the first time open it from System Settings, Privacy &amp; Security.</p>
+<section class="real" aria-labelledby="real-h">
+  <div class="say"><h2 id="real-h">And this is the app</h2><p>The demos above are drawn for this page. These are Kuro’s own windows, dark so that the film is what you see.</p></div>
+  <div class="shots" tabindex="0" role="group" aria-label="Pictures of Kuro"><figure><img src="assets/kuro-cut.webp" srcset="assets/kuro-cut-900.webp 900w, assets/kuro-cut.webp 1800w" sizes="(max-width: 760px) 86vw, 900px" width="1800" height="1128" loading="lazy" decoding="async" alt="Kuro on a Mac: the strip of scenes, with one selected"><figcaption><kbd>v</kbd>The strip of scenes, with one selected</figcaption></figure><figure><img src="assets/kuro-colour.webp" srcset="assets/kuro-colour-900.webp 900w, assets/kuro-colour.webp 1800w" sizes="(max-width: 760px) 86vw, 900px" width="1800" height="1128" loading="lazy" decoding="async" alt="Kuro on a Mac: light, colour and filters"><figcaption><kbd>K</kbd>Light, colour and filters</figcaption></figure><figure><img src="assets/kuro-precise.webp" srcset="assets/kuro-precise-900.webp 900w, assets/kuro-precise.webp 1800w" sizes="(max-width: 760px) 86vw, 900px" width="1800" height="1128" loading="lazy" decoding="async" alt="Kuro on a Mac: one picture at a time"><figcaption><kbd>t</kbd>One picture at a time</figcaption></figure><figure><img src="assets/kuro-speed.webp" srcset="assets/kuro-speed-900.webp 900w, assets/kuro-speed.webp 1800w" sizes="(max-width: 760px) 86vw, 900px" width="1800" height="1128" loading="lazy" decoding="async" alt="Kuro on a Mac: the dial for the speed"><figcaption><kbd>gs</kbd>The dial for the speed</figcaption></figure><figure><img src="assets/kuro-export.webp" srcset="assets/kuro-export-900.webp 900w, assets/kuro-export.webp 1800w" sizes="(max-width: 760px) 86vw, 900px" width="1800" height="1128" loading="lazy" decoding="async" alt="Kuro on a Mac: the export card"><figcaption><kbd>gx</kbd>The export card</figcaption></figure></div>
+</section>
+
+<section class="part split2" id="memory">
+  <div><h2>Light on its feet</h2><p>What it keeps in memory while a film fills the screen, next to mpv.</p><p class="small">Medians of three runs on an M2 Pro with 16 GB, December 2026, against mpv 0.42 with hardware decoding.</p></div>
+  <table><thead><tr><th scope="col"><span class="quiet">Film</span></th><th scope="col">Kuro</th><th scope="col">mpv</th></tr></thead><tbody><tr><th scope="row">1080p H.264</th><td><i class="k" style="--v:0.2966"></i><span>113 MB</span></td><td><i style="--v:0.4016"></i><span>153 MB</span></td></tr><tr><th scope="row">2K VP9</th><td><i class="k" style="--v:0.2546"></i><span>97 MB</span></td><td><i style="--v:0.2808"></i><span>107 MB</span></td></tr><tr><th scope="row">4K HDR</th><td><i class="k" style="--v:0.7034"></i><span>268 MB</span></td><td><i style="--v:1.0000"></i><span>381 MB</span></td></tr></tbody></table>
+</section>
+
+<section class="part keys" id="keys">
+  <h2>The keys you already know</h2>
+  <div class="cols">
+    <div><h3>Watch</h3><dl><div><dt><kbd>space</kbd></dt><dd>Play, or rest</dd></div><div><dt><kbd>h</kbd><kbd>l</kbd></dt><dd>Five seconds back, or on</dd></div><div><dt><kbd>H</kbd><kbd>L</kbd></dt><dd>One picture back, or on</dd></div><div><dt><kbd>w</kbd><kbd>b</kbd></dt><dd>Next scene, the one before</dd></div><div><dt><kbd>/</kbd></dt><dd>The films in this folder</dd></div><div><dt><kbd>g/</kbd></dt><dd>Search what is said</dd></div><div><dt><kbd>f</kbd><kbd>m</kbd></dt><dd>Fill the screen, mute</dd></div></dl></div>
+    <div><h3>Change</h3><dl><div><dt><kbd>dd</kbd></dt><dd>Cut this scene</dd></div><div><dt><kbd>u</kbd><kbd>^R</kbd></dt><dd>Undo, redo</dd></div><div><dt><kbd>.</kbd></dt><dd>The same again</dd></div><div><dt><kbd>qa</kbd><kbd>@a</kbd></dt><dd>Record keys, play them</dd></div><div><dt><kbd>r</kbd><kbd>F</kbd></dt><dd>Turn, mirror</dd></div><div><dt><kbd>=</kbd></dt><dd>Level the sound</dd></div><div><dt><kbd>\</kbd></dt><dd>Before and after</dd></div></dl></div>
+    <div><h3>Command</h3><dl><div><dt><kbd>:g/silence/d</kbd></dt><dd>Take out every silence</dd></div><div><dt><kbd>:w a.mp4 &lt;25M</kbd></dt><dd>Export to fit a size</dd></div><div><dt><kbd>:gif</kbd></dt><dd>Make a GIF</dd></div><div><dt><kbd>:w burn</kbd></dt><dd>Burn the subtitles in</dd></div><div><dt><kbd>:vs</kbd></dt><dd>Compare two films</dd></div><div><dt><kbd>:argdo w .mp4</kbd></dt><dd>Do it to many</dd></div><div><dt><kbd>yit</kbd></dt><dd>Copy the words in a picture</dd></div></dl></div>
+  </div>
+  <p class="small">There are more, and <kbd>?</kbd> shows them all. <kbd>:map</kbd> changes any of them, <kbd>:theme</kbd> changes the colours.</p>
+</section>
+
+<section class="part split2 ask" id="questions">
+  <h2>Questions</h2>
+  <div>
+    <details open><summary><h3>What is Kuro?</h3></summary><p>Kuro is a video player and editor for the Mac, worked from the keyboard with Vim’s keys. It plays a film, cuts it, colours it, changes its speed and exports it, in one app of 24 MB. The name is Japanese for black.</p></details>
+    <details><summary><h3>Is Kuro free?</h3></summary><p>Yes, the download is free. There is no account to make, and the app never goes online.</p></details>
+    <details><summary><h3>Which Macs does it run on?</h3></summary><p>Macs with Apple silicon, on macOS 15 or later. There is no version for Intel Macs, Windows or Linux.</p></details>
+    <details><summary><h3>Which video formats does Kuro play?</h3></summary><p>MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, TS, MXF, OGV and 3GP, with H.264, HEVC, VP9, AV1 or ProRes inside, in HDR as well. It exports MP4, MOV, MKV and GIF, and the sound alone as M4A, WAV or FLAC.</p></details>
+    <details><summary><h3>Do I have to know Vim?</h3></summary><p>No. Press ? for every key, or : to find anything by its name. The buttons work with a mouse too. If you do know Vim, dd cuts a scene, u undoes it, and qa records what you do next.</p></details>
+    <details><summary><h3>Does editing change my film?</h3></summary><p>No. Kuro never writes to the film you opened. Cuts, colours and speed stay a list of changes until you export, and an export is always a new file.</p></details>
+    <details><summary><h3>How does Kuro differ from mpv?</h3></summary><p>Both play nearly anything from the keyboard. Kuro also edits: cuts, colour, speed, crops, subtitles and export are in the same window. In our own test it used less memory too, 113 MB against 153 MB for a 1080p film.</p></details>
+    <details><summary><h3>Why does macOS warn me the first time?</h3></summary><p>Kuro isn’t signed with an Apple certificate yet. Try to open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway. After that it opens like any other app.</p></details>
+  </div>
+</section>
+
+<section class="last" id="get">
+  <div class="screen"><img src="assets/end.webp" alt="Golden flowers hanging from a mountain in the sun, from the film Spring" width="2048" height="858" loading="lazy">
+    <div class="over"><h2>Roll your own film.</h2><p class="act"><a class="button" href="kuro-macos-arm64.dmg" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10M7.8 10.6 12 14.8l4.2-4.2M5 19.2h14"/></svg>Download Kuro 0.3</a></p><p>15 MB. Apple silicon, macOS 15 or later. <a href="#questions">First time opening it?</a></p></div>
+  </div>
+  <footer><p>Written in <a href="https://github.com/anomalyco/blood">Blood</a>.</p><p>The film is <a href="https://studio.blender.org/films/spring/">Spring</a> by Blender Studio, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened, recoloured and shown inside Kuro.</p></footer>
 </section>
 </main>
-
-<footer>
-  <p>Written in <a href="https://github.com/anomalyco/blood">Blood</a>. The film is <a href="https://studio.blender.org/films/spring/">Spring</a> by Blender Studio, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened and shown inside Kuro.</p>
-</footer>
-<script src="page.js"></script>
+<svg class="quiet" aria-hidden="true"><filter id="amber" color-interpolation-filters="sRGB"><feColorMatrix values="1.1 .04 0 0 .02  .02 1 0 0 .01  0 .04 .74 0 0  0 0 0 1 0"/></filter><filter id="cold" color-interpolation-filters="sRGB"><feColorMatrix values=".76 .08 .02 0 0  .02 .95 .05 0 0  0 .1 1.12 0 .02  0 0 0 1 0"/></filter></svg>
+<script src="page.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,5 @@
+# Search engines and answer engines are all welcome.
+User-agent: *
+Allow: /
+
+Sitemap: https://kuro.srlgpta.xyz/sitemap.xml

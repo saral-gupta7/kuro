@@ -1,0 +1,85 @@
+# Kuro
+
+> Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 24 MB app. Free to download.
+
+Kuro 0.3.0 runs on Macs with Apple silicon and macOS 15 or later. The download is 15 MB. It never goes online.
+
+- [Website](https://kuro.srlgpta.xyz/): what it does, its keys, memory measurements, questions
+- [Download](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg): disk image for Apple silicon
+
+## What it does
+
+- Home (`gh`): Your films are already there. Folders with films in them, found for you. Type a name or a path for any other.
+- Precise (`t`): One picture at a time. Or any step up to ten minutes. 120G goes to picture 120.
+- Cut (`v`): The scenes are found for you. dd takes one out, u brings it back. One line removes every silence.
+- Colour (`K`): A little more warmth. Exposure, contrast, saturation, and a few good filters.
+- Speed (`gs`): From 0.05× to 100×. And the voices keep their pitch.
+- Export (`gx`): Then make it yours. Format, quality, size, codec and sound. Or simply :w film.mp4 <25M.
+
+## Memory, playing a film as large as the screen
+
+Medians of three runs on an M2 Pro with 16 GB, December 2026, against mpv 0.42 with hardware decoding.
+
+| Film | Kuro | mpv |
+|---|---|---|
+| 1080p H.264 | 113 MB | 153 MB |
+| 2K VP9 | 97 MB | 107 MB |
+| 4K HDR | 268 MB | 381 MB |
+
+## Keys
+
+- `space`: Play, or rest
+- `h l`: Five seconds back, or on
+- `H L`: One picture back, or on
+- `w b`: Next scene, the one before
+- `/`: The films in this folder
+- `g/`: Search what is said
+- `f m`: Fill the screen, mute
+- `dd`: Cut this scene
+- `u ^R`: Undo, redo
+- `.`: The same again
+- `qa @a`: Record keys, play them
+- `r F`: Turn, mirror
+- `=`: Level the sound
+- `\`: Before and after
+- `:g/silence/d`: Take out every silence
+- `:w a.mp4 <25M`: Export to fit a size
+- `:gif`: Make a GIF
+- `:w burn`: Burn the subtitles in
+- `:vs`: Compare two films
+- `:argdo w .mp4`: Do it to many
+- `yit`: Copy the words in a picture
+
+## Questions
+
+### What is Kuro?
+
+Kuro is a video player and editor for the Mac, worked from the keyboard with Vim’s keys. It plays a film, cuts it, colours it, changes its speed and exports it, in one app of 24 MB. The name is Japanese for black.
+
+### Is Kuro free?
+
+Yes, the download is free. There is no account to make, and the app never goes online.
+
+### Which Macs does it run on?
+
+Macs with Apple silicon, on macOS 15 or later. There is no version for Intel Macs, Windows or Linux.
+
+### Which video formats does Kuro play?
+
+MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, TS, MXF, OGV and 3GP, with H.264, HEVC, VP9, AV1 or ProRes inside, in HDR as well. It exports MP4, MOV, MKV and GIF, and the sound alone as M4A, WAV or FLAC.
+
+### Do I have to know Vim?
+
+No. Press ? for every key, or : to find anything by its name. The buttons work with a mouse too. If you do know Vim, dd cuts a scene, u undoes it, and qa records what you do next.
+
+### Does editing change my film?
+
+No. Kuro never writes to the film you opened. Cuts, colours and speed stay a list of changes until you export, and an export is always a new file.
+
+### How does Kuro differ from mpv?
+
+Both play nearly anything from the keyboard. Kuro also edits: cuts, colour, speed, crops, subtitles and export are in the same window. In our own test it used less memory too, 113 MB against 153 MB for a 1080p film.
+
+### Why does macOS warn me the first time?
+
+Kuro isn’t signed with an Apple certificate yet. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. After that it opens like any other app.

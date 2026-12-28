@@ -23,6 +23,8 @@ strip -x "$app/Contents/MacOS/kuro"
 film="@executable_path/../Frameworks/libfilm.dylib"
 install_name_tool -id "$film" "$app/Contents/Frameworks/libfilm.dylib"
 for p in kuro ffmpeg; do install_name_tool -change "$PWD/reel/vendor/lib/libfilm.dylib" "$film" "$app/Contents/MacOS/$p"; done
+# FFmpeg remembers the folder it was built in. Slashes of the same length go there, so nobody's name is shipped.
+here="$PWD" perl -pi -e 's/\Q$ENV{here}\E/"\/" x length($ENV{here})/ge' "$app/Contents/MacOS/ffmpeg" "$app/Contents/Frameworks/libfilm.dylib"
 cp assets/kuro.icns "$app/Contents/Resources/kuro.icns"
 install -m 755 assets/kuro "$app/Contents/Resources/kuro"
 cp -R assets/art "$app/Contents/Resources/art"
