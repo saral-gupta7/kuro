@@ -1,0 +1,146 @@
+/// That what the window hears does what it says it does: keys, the pointer, the wheel and ⌘.
+namespace kuroapp
+
+priv const FILM: str = "out/films/talk.mkv"
+
+/// A window that nobody sees, with a film in it.
+priv fn window(all: Vec<str>) -> App needs { std.sys.Fs, std.sys.FsSys, std.tasks.Tasks, reel.Av, reel.Mac } {
+    let a = App { f: Face { s: kuro.Session { home: "/nowhere" }, w: 1200.0, h: 676.0, still: true }, quiet: true, dir: "/nowhere" }
+    a.seats.push(Seat {})
+    a.seats.push(Seat {})
+    let here = std.sys.cwd() ?? "/"
+    let full: Vec<str> = []
+    for p in all { full.push(std.path.join(here, p)) }
+    a.open_films(full)
+    a
+}
+
+/// What a pointer meets is what was drawn last.
+priv fn settle(mut sc: ui.Scene<Msg>, a: App) {
+    let fake = ui.FakeShell {}
+    let _ = sc.step(a, mut fake, ui.OutlineText { advance: 8.5 })
+}
+
+/// One thing the window hears, and what comes of it.
+priv fn hear(mut sc: ui.Scene<Msg>, mut a: App, mut sh: ui.Window, i: ui.Input) needs { std.sys.Fs, ui.WindowHost, ui.desktop.Host } {
+    sc.input(mut a, i)
+    for m in std.mem.take(mut a.inbox) { a.take(m.clone(), sh) }
+    a.f.lay(mut sh)
+    sc.invalidate()
+    settle(mut sc, a)
+}
+
+priv fn middle(a: App, what: Hit) -> (f32, f32) {
+    for z in a.f.zones { if z.hit == what { return ((z.at.x + z.at.w / 2.0).to_f32(), (z.at.y + z.at.h / 2.0).to_f32()) } }
+    (-1.0, -1.0)
+}
+
+priv fn press(mut sc: ui.Scene<Msg>, mut a: App, mut sh: ui.Window, x: f32, y: f32) needs { std.sys.Fs, ui.WindowHost, ui.desktop.Host } {
+    hear(mut sc, mut a, mut sh, ui.Input.Move { x, y })
+    hear(mut sc, mut a, mut sh, ui.Input.Down { x, y })
+    hear(mut sc, mut a, mut sh, ui.Input.Up { x, y })
+}
+
+test "keys, the pointer, the wheel and ⌘ all do their work" {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.FsSys, std.sys.SystemFs, reel.Mac, reel.Av } {
+        let sh = ui.Window.open(1200.0, 676.0, "Kuro", .Dark, .Headless { scale: ui.BackingScale.Retina2x })
+        assert sh.is_open()
+        let sc = ui.Scene.open<Msg>(256, 1200.0, 676.0)
+        let a = window([FILM])
+        assert a.f.s.open && a.f.s.dur() > 5.0
+        a.f.lay(mut sh)
+        settle(mut sc, a)
+        ui.dispatch(mut sc, mut a, Msg.Start)
+        settle(mut sc, a)
+        // Letters, Space and Esc.
+        a.f.s.asks.clear()
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Space })
+        assert a.f.s.asks.len() == 1 && a.f.s.asks[0] is .Play
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "l" })
+        assert a.f.s.now > 4.0
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "gg" })
+        assert a.f.s.now < 0.1
+        // The line: a press in its middle is the middle of the film.
+        let (x, y) = middle(a, .Line)
+        press(mut sc, mut a, mut sh, x, y)
+        assert (a.f.s.now - a.f.s.dur() / 2.0).abs() < 0.1
+        // Play, and the menu, by the pointer.
+        let (px, py) = middle(a, .Play)
+        a.f.s.asks.clear()
+        press(mut sc, mut a, mut sh, px, py)
+        assert a.f.s.asks.len() == 1 && a.f.s.asks[0] is .Play
+        let (mx, my) = middle(a, .Tool(5))
+        press(mut sc, mut a, mut sh, mx, my)
+        assert a.f.s.mode is .Menu
+        let (rx, ry) = middle(a, .Row(0))
+        press(mut sc, mut a, mut sh, rx, ry)
+        assert a.f.s.mode is .Edit
+        // The right edge of the selection, pulled.
+        a.f.lay(mut sh)
+        let at = a.f.strip()
+        let span = a.f.s.strip_b - a.f.s.strip_a
+        let edge = (at.x + (a.f.s.sel_b - a.f.s.strip_a) / span * at.w).to_f32()
+        let mid = (at.y + at.h / 2.0).to_f32()
+        let len = a.f.s.sel_b - a.f.s.sel_a
+        let left = a.f.s.sel_a
+        hear(mut sc, mut a, mut sh, ui.Input.Move { x: edge, y: mid })
+        hear(mut sc, mut a, mut sh, ui.Input.Down { x: edge, y: mid })
+        hear(mut sc, mut a, mut sh, ui.Input.Move { x: edge - 60.0, y: mid })
+        hear(mut sc, mut a, mut sh, ui.Input.Up { x: edge - 60.0, y: mid })
+        assert a.f.s.sel_b - a.f.s.sel_a < len && (a.f.s.sel_a - left).abs() < 0.01
+        let before = a.f.s.dur()
+        let (cx, cy) = middle(a, .Tool(1))
+        press(mut sc, mut a, mut sh, cx, cy)
+        assert a.f.s.dur() < before
+        // ⌘Z brings it back, ⇧⌘Z cuts it again.
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Char { ch: 122u32 }, mods: ui.Mods { cmd: true } })
+        assert (a.f.s.dur() - before).abs() < 0.001
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Char { ch: 122u32 }, mods: ui.Mods { cmd: true, shift: true } })
+        assert a.f.s.dur() < before
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "u" })
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Escape })
+        assert a.f.s.mode is .Watch
+        // Two fingers up is louder; with ⌘ it is closer.
+        let v = a.f.s.volume
+        hear(mut sc, mut a, mut sh, ui.Input.Wheel { x: 600.0, y: 300.0, dy: 60.0, precise: true })
+        assert a.f.s.volume < v
+        // The slider for the colours.
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "K" })
+        assert a.f.s.mode is .Colour
+        let (tx, ty) = middle(a, .Slide(1))
+        press(mut sc, mut a, mut sh, tx + 100.0, ty)
+        assert !a.f.s.edit.tone.is_plain()
+        // The line between before and after goes where the hand goes.
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "\\" })
+        let film = a.f.film_at(0)
+        press(mut sc, mut a, mut sh, (film.x + film.w * 0.25).to_f32(), 300.0)
+        assert (a.f.s.wipe ?? 0.0) > 0.24 && (a.f.s.wipe ?? 1.0) < 0.26
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Char { ch: 47u32 }, mods: ui.Mods { cmd: true } })
+        assert a.f.s.mode is .Help
+        // Every change of volume, place and colour went to the player.
+        assert a.f.s.asks.len() > 0
+        sh.close()
+    }
+}
+
+test "a press on a tile opens it, and ⌘ chooses it" {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.FsSys, std.sys.SystemFs, reel.Mac, reel.Av } {
+        let sh = ui.Window.open(1200.0, 676.0, "Kuro", .Dark, .Headless { scale: ui.BackingScale.Retina2x })
+        let sc = ui.Scene.open<Msg>(256, 1200.0, 676.0)
+        let a = window(["out/films"])
+        assert a.f.libraried() && a.f.s.shelf.shown.len() > 10
+        a.f.lay(mut sh)
+        settle(mut sc, a)
+        ui.dispatch(mut sc, mut a, Msg.Start)
+        let (x, y) = middle(a, .Tile(2))
+        sc.input(mut a, ui.Input.Move { x, y })
+        a.inbox.clear()
+        a.take(Msg.Point { how: .Down, x: x.to_f64(), y: y.to_f64(), clicks: 1, add: true }, sh)
+        a.take(Msg.Point { how: .Up, x: x.to_f64(), y: y.to_f64(), clicks: 0, add: false }, sh)
+        assert a.f.s.shelf.these().len() == 1 && a.f.libraried()
+        a.f.lay(mut sh)
+        hear(mut sc, mut a, mut sh, ui.Input.Wheel { x: 600.0, y: 300.0, dy: 120.0, precise: true })
+        assert a.f.lib_top > 0.0
+        sh.close()
+    }
+}

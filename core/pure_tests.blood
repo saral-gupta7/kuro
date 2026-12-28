@@ -1,0 +1,113 @@
+namespace kuro
+
+fn near(a: f64, b: f64) -> bool { (a - b).abs() < 0.0011 }
+
+test "times" {
+    assert clock(65.9) == "1:05" && clock(3725.0) == "1:02:05" && clock(-3.0) == "0:00"
+    assert stamp(65.04, ".") == "00:01:05.040" && stamp(3661.5, ",") == "01:01:01,500"
+    assert read_time("90") == .Some(90.0) && read_time("1:30") == .Some(90.0) && read_time("1:02:03.5") == .Some(3723.5)
+    assert read_time("1m30s") == .Some(90.0) && read_time("2h") == .Some(7200.0) && read_time("00:00:01,500") == .Some(1.5)
+    assert read_time("soon") is .None && read_time("") is .None && read_time("1:x") is .None
+    assert read_size("25M") == .Some(25_000_000) && read_size("700kb") == .Some(700_000) && read_size("1.5g") == .Some(1_500_000_000) && read_size("x") is .None
+    assert plain(1.5) == "1.500000" && plain(-0.25) == "-0.250000" && plain(0.0) == "0.000000"
+    assert weight(24_100_000) == "24.1 MB" && weight(900) == "1 KB"
+}
+
+test "cutting" {
+    let all: Vec<Clip> = [Clip { file: 0, from: 0.0, to: 10.0 }]
+    let a = without(all, 2.0, 4.0)
+    assert a.len() == 2 && near(long(a), 8.0) && near(a[1].from, 4.0)
+    let taken = between(all, 2.0, 4.0)
+    // Put back where it was, it is one part again.
+    let b = with(a, 2.0, taken)
+    assert b.len() == 1 && near(long(b), 10.0)
+    let (f, t) = source_of(a, 5.0)
+    assert f == 0 && near(t, 7.0)
+    assert place_of(a, 0, 7.0) == .Some(5.0) && place_of(a, 0, 3.0) is .None
+    assert seams(a).len() == 1 && near(seams(a)[0], 2.0)
+    assert without(all, 0.0, 10.0).len() == 0
+    let q = leave_out(all, [(3.0, 5.0), (8.0, 10.0)], 0.1)
+    assert q.len() == 3 && near(q[0].to, 3.1) && near(q[1].from, 4.9) && near(q[1].to, 8.1) && near(q[2].from, 9.9)
+}
+
+test "an edit goes to text and back" {
+    let e = Edit { clips: [Clip { file: 0, from: 1.0, to: 2.5 }, Clip { file: 1, from: 0.0, to: 3.0 }], tone: Tone { light: 12, warmth: -30, look: 3 }, turn: 1, mirror: true, crop: Area { x: 0.1, y: 0.0, w: 0.5, h: 1.0 }, speed: 1.5, gain: 2.0, shift: -0.25 }
+    let (b, files) = read_edit(e.write(["/a film.mp4", "/b.mkv"]))
+    assert b == e && files.len() == 2 && files[0] == "/a film.mp4"
+    let (c, _) = read_edit("clip 5 0 1\nnonsense\nturn 7 0\n")
+    assert c.clips.len() == 0 && c.turn == 3
+    assert Edit { clips: [Clip { file: 0, from: 0.0, to: 9.0 }] }.is_plain(9.0) && !e.is_plain(9.0)
+}
+
+test "colours" {
+    let t = Tone {}
+    let (r, g, b) = t.of(0.2, 0.5, 0.9)
+    assert near(r, 0.2) && near(g, 0.5) && near(b, 0.9)
+    // Black stays black and white stays white, whatever the light.
+    for v in [-100i64, -40, 40, 100] {
+        let k = Tone { light: v, contrast: v }
+        let (a, _, _) = k.of(0.0, 0.0, 0.0)
+        assert v < 0 || near(a, 0.0)
+        let (m, _, _) = Tone { light: v }.of(0.5, 0.5, 0.5)
+        assert (v > 0) == (m > 0.5)
+    }
+    let (x, y, z) = Tone { colour: -100 }.of(0.9, 0.2, 0.1)
+    assert near(x, y) && near(y, z)
+    let (wr, _, wb) = Tone { warmth: 60 }.of(0.5, 0.5, 0.5)
+    assert wr > 0.5 && wb < 0.5
+    let c = Tone { look: 1 }.cube(3)
+    assert c.len() == 27 * 4 && c[3] == 1.0
+    assert Tone {}.cube_file(2).split("\n").len() == 11
+    // No look and no slider ever leaves the scale.
+    for l in 0..LOOKS.len() { let all = Tone { light: 100, contrast: 100, colour: 100, warmth: 100, look: l }.cube(5)
+        for v in all { assert v >= 0.0 && v <= 1.0 } }
+}
+
+
+test "subtitles" {
+    let c = read_cues("1\r\n00:00:01,000 --> 00:00:03,000\r\nThe <i>shepherd</i> wakes.\r\n\r\n2\n00:00:05,000 --> 00:00:07,500\n{\\an8}And winter\nends.\n")
+    assert c.len() == 2 && c[0].text == "The shepherd wakes." && c[1].text == "And winter\nends."
+    assert said_at(c, 2.0) == "The shepherd wakes." && said_at(c, 4.0) == ""
+    assert next_cue(c, 0.0, true) == .Some(1.0) && next_cue(c, 1.0, true) == .Some(5.0) && next_cue(c, 6.0, false) == .Some(5.0) && next_cue(c, 9.0, true) is .None
+    assert find_cues(c, "winter ENDS").len() == 1 && find_cues(c, "summer").len() == 0
+    let v = read_cues("WEBVTT\n\n01:00.500 --> 01:02.000 align:middle\nHello\n")
+    assert v.len() == 1 && near(v[0].from, 60.5)
+    // Two seconds are cut out of the second line, and it stays one.
+    let cut = cut_cues(c, [Clip { file: 0, from: 0.5, to: 5.5 }, Clip { file: 0, from: 6.5, to: 9.0 }], 0.0)
+    assert cut.len() == 2 && near(cut[0].from, 0.5) && near(cut[1].from, 4.5) && near(cut[1].to, 6.0)
+    assert read_cues(write_cues(c)).len() == 2
+}
+
+test "what is wished for a file" {
+    if read_wish("my clip.mp4 <25M 720p 30fps") is .Ok(w) { assert w.to == "my clip.mp4" && w.limit == 25_000_000 && w.tall == 720 && w.fps == 30.0 } else { assert false }
+    if read_wish("a.mov fast") is .Ok(w) { assert w.fast } else { assert false }
+    if read_wish("") is .Ok(w) { assert w.to == "" } else { assert false }
+    assert read_wish("clip.webm") is .Err(_) && read_wish("clip") is .Err(_) && read_wish("a.mp4 fast 720p") is .Err(_) && read_wish("a.mp4 <big") is .Err(_)
+    assert kind_of("/a.b/film") == "" && kind_of("x.TAR.Mp4") == "mp4"
+    assert free_name("a.mp4", { t => t == "a.mp4" || t == "a 2.mp4" }) == "a 3.mp4"
+}
+
+test "how large a new picture is" {
+    let f = Facts { w: 1920.0, h: 1080.0, fps: 24.0, dur: 60.0 }
+    let e = Edit { clips: [Clip { file: 0, from: 0.0, to: 60.0 }] }
+    assert new_size(e, f, Wish {}) == (1920, 1080)
+    assert new_size(e, f, Wish { tall: 720 }) == (1280, 720)
+    e.turn = 1
+    assert new_size(e, f, Wish { tall: 720 }) == (720, 1280)
+    e.turn = 0
+    e.crop = shape(1920.0, 1080.0, 1.0, 1.0)
+    assert new_size(e, f, Wish {}) == (1080, 1080)
+    e.crop = Area {}
+    let (w, h) = new_size(e, f, Wish { limit: 3_000_000 })
+    assert w < 1920 && w % 2 == 0 && h % 2 == 0
+}
+
+test "what FFmpeg says" {
+    let s = read_scenes("[Parsed_showinfo_2 @ 0x1] n:   0 pts:  51200 pts_time:2       duration\nframe= 12\n[Parsed_showinfo_2 @ 0x1] n:   1 pts:  1 pts_time:2.2 x\n[Parsed_showinfo_2 @ 0x1] n: 2 pts: 9 pts_time:4.04 x\n")
+    assert s.len() == 2 && near(s[0], 2.0) && near(s[1], 4.04)
+    let q = read_silence("[silencedetect @ 0x] silence_start: 1.99\n[silencedetect @ 0x] silence_end: 4.01 | silence_duration: 2.02\n[silencedetect @ 0x] silence_start: 5.5\n", 6.0)
+    assert q.len() == 2 && near(q[0].1, 4.01) && near(q[1].1, 6.0)
+    if read_loudness("t: 1 I: -70.0 LUFS\n  Integrated loudness:\n    I:         -23.1 LUFS\n  Sample peak:\n    Peak:       -9.0 dBFS\n") is .Some((a, b)) { assert near(a, -23.1) && near(b, -9.0) } else { assert false }
+    assert near(level(-16.0, -1.0), 1.0) && level(-30.0, -20.0) > 4.9 && level(-30.0, -1.0) < 2.3 && level(-6.0, 0.0) < 0.33
+    assert near(progress("out_time_us=1000000\nprogress=continue\nout_time_us=3000000\n", 6.0), 0.5)
+}

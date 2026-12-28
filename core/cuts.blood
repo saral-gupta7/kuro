@@ -1,0 +1,165 @@
+/// A film that has been cut: which parts of which files, one after another. The files themselves are never touched.
+/// Times without another word are those of the film as it is cut.
+namespace kuro
+
+@derive(Copy, Eq)
+pub struct Clip { pub file: u64 = 0, pub from: f64 = 0.0, pub to: f64 = 0.0 }
+
+/// A part of the picture, from 0 to 1, from the top left.
+@derive(Copy, Eq)
+pub struct Area { pub x: f64 = 0.0, pub y: f64 = 0.0, pub w: f64 = 1.0, pub h: f64 = 1.0 }
+
+/// Everything that was changed about a film.
+@derive(Eq)
+pub struct Edit {
+    pub clips: Vec<Clip> = [], pub tone: Tone = Tone {}, pub turn: u64 = 0, pub mirror: bool = false, pub crop: Area = Area {}
+    pub speed: f64 = 1.0, pub gain: f64 = 1.0, pub shift: f64 = 0.0
+}
+
+pub fn Area.is_all(a: Area) -> bool { a == Area {} }
+pub fn Clip.len(c: Clip) -> f64 { c.to - c.from }
+
+pub fn long(clips: [Clip]) -> f64 { let n = 0.0; for c in clips { n += c.len() }; n }
+
+/// Shorter than this is nothing.
+const SLIVER: f64 = 0.001
+
+/// What lies between two times.
+pub fn between(clips: [Clip], a: f64, b: f64) -> Vec<Clip> {
+    let out: Vec<Clip> = []
+    let at = 0.0
+    for c in clips {
+        let from = std.f64.max(a, at)
+        let to = std.f64.min(b, at + c.len())
+        if to - from > SLIVER { out.push(Clip { file: c.file, from: c.from + from - at, to: c.from + to - at }) }
+        at += c.len()
+    }
+    out
+}
+
+/// Parts of a file that still follow each other become one again.
+pub fn tidy(clips: [Clip]) -> Vec<Clip> {
+    let out: Vec<Clip> = []
+    for c in clips {
+        if c.len() <= SLIVER { continue }
+        let n = out.len()
+        if n > 0 && out[n - 1].file == c.file && (out[n - 1].to - c.from).abs() < SLIVER { out[n - 1].to = c.to } else { out.push(c) }
+    }
+    out
+}
+
+pub fn without(clips: [Clip], a: f64, b: f64) -> Vec<Clip> {
+    let out = between(clips, 0.0, a)
+    out.append_copy(between(clips, b, long(clips)))
+    tidy(out)
+}
+
+pub fn with(clips: [Clip], at: f64, more: [Clip]) -> Vec<Clip> {
+    let out = between(clips, 0.0, at)
+    for m in more { out.push(m) }
+    out.append_copy(between(clips, at, long(clips)))
+    tidy(out)
+}
+
+/// Where a moment of the cut film is in its file.
+pub fn source_of(clips: [Clip], t: f64) -> (u64, f64) {
+    let at = 0.0
+    for i in 0..clips.len() {
+        let c = clips[i]
+        if t < at + c.len() || i + 1 == clips.len() { return (c.file, clampf(c.from + t - at, c.from, c.to)) }
+        at += c.len()
+    }
+    (0, t)
+}
+
+/// Where a moment of a file is in the cut film, unless it was cut out.
+pub fn place_of(clips: [Clip], file: u64, t: f64) -> Option<f64> {
+    let at = 0.0
+    for c in clips {
+        if c.file == file && t >= c.from - SLIVER && t < c.to { return .Some(at + std.f64.max(t - c.from, 0.0)) }
+        at += c.len()
+    }
+    .None
+}
+
+/// Where a cut falls: every time at which one part ends and the next begins.
+pub fn seams(clips: [Clip]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let at = 0.0
+    for i in 0..clips.len() { at += clips[i].len(); if i + 1 < clips.len() { out.push(at) } }
+    out
+}
+
+/// The film without the given stretches of file 0. `keep` is left standing at both ends of each, so that words
+/// aren't clipped.
+pub fn leave_out(clips: [Clip], holes: [(f64, f64)], keep: f64) -> Vec<Clip> {
+    let out: Vec<Clip> = clips.to_vec()
+    for h in holes {
+        let a = h.0 + (if h.0 <= 0.01 { 0.0 } else { keep })
+        let b = h.1 - keep
+        if b - a < 0.08 { continue }
+        let next: Vec<Clip> = []
+        for c in out {
+            if c.file != 0 || b <= c.from || a >= c.to { next.push(c); continue }
+            if a - c.from > SLIVER { next.push(Clip { file: 0, from: c.from, to: a }) }
+            if c.to - b > SLIVER { next.push(Clip { file: 0, from: b, to: c.to }) }
+        }
+        out = move next
+    }
+    tidy(out)
+}
+
+pub fn Edit.is_plain(e: Edit, dur: f64) -> bool {
+    let whole = e.clips.len() == 1 && e.clips[0].from < SLIVER && (e.clips[0].to - dur).abs() < 0.05
+    whole && !e.changes_picture() && e.speed == 1.0 && e.gain == 1.0 && e.shift == 0.0
+}
+
+pub fn Edit.changes_picture(e: Edit) -> bool { !e.tone.is_plain() || e.turn != 0 || e.mirror || !e.crop.is_all() }
+
+/// An edit as a few lines of text, to be kept beside the film's name, or carried to another one.
+pub fn Edit.write(e: Edit, files: [str]) -> str {
+    let out = ""
+    for f in files { out.push("file $f\n") }
+    for c in e.clips { out.push("clip ${c.file} ${plain(c.from)} ${plain(c.to)}\n") }
+    let t = e.tone
+    out.push("tone ${t.light} ${t.contrast} ${t.colour} ${t.warmth} ${t.look}\n")
+    out.push("turn ${e.turn} ${if e.mirror { "1" } else { "0" }}\n")
+    out.push("crop ${plain(e.crop.x)} ${plain(e.crop.y)} ${plain(e.crop.w)} ${plain(e.crop.h)}\n")
+    out.push("play ${plain(e.speed)} ${plain(e.gain)} ${plain(e.shift)}\n")
+    out
+}
+
+/// Reads one back, with its files. Lines it doesn't know are passed over.
+pub fn read_edit(text: str) -> (Edit, Vec<str>) {
+    let e = Edit {}
+    let files: Vec<str> = []
+    for l in text.split("\n") {
+        if l.starts_with("file ") { files.push(l[5..].clone()); continue }
+        let v: Vec<f64> = []
+        let head = ""
+        for w in l.split(" ") { if head.is_empty() { head = w.clone() } else { v.push(std.num.parse_f64(w) ?? 0.0) } }
+        match head {
+            "clip" => if v.len() == 3 && v[2] > v[1] && v[0] >= 0.0 { e.clips.push(Clip { file: v[0].to_u64(), from: v[1], to: v[2] }) }
+            "tone" => if v.len() == 5 {
+                for i in 0..4u64 { e.tone.set(i, v[i].to_i64()) }
+                e.tone.look = std.num.min(v[4].to_u64(), LOOKS.len() - 1)
+            }
+            "turn" => if v.len() == 2 { e.turn = v[0].to_u64() % 4; e.mirror = v[1] > 0.0 }
+            "crop" => if v.len() == 4 && v[2] > 0.01 && v[3] > 0.01 { e.crop = Area { x: clampf(v[0], 0.0, 0.99), y: clampf(v[1], 0.0, 0.99), w: clampf(v[2], 0.01, 1.0), h: clampf(v[3], 0.01, 1.0) } }
+            "play" => if v.len() == 3 { e.speed = clampf(v[0], 0.25, 8.0); e.gain = clampf(v[1], 0.05, 16.0); e.shift = v[2] }
+            _ => ()
+        }
+    }
+    let known: Vec<Clip> = []
+    for c in e.clips { if c.file < files.len() { known.push(c) } }
+    e.clips = move known
+    (move e, move files)
+}
+
+/// The largest part of a picture `w` by `h` that has the shape `rw` to `rh`, in the middle.
+pub fn shape(w: f64, h: f64, rw: f64, rh: f64) -> Area {
+    let want = rw / rh
+    let have = w / h
+    if have > want { let k = want / have; Area { x: (1.0 - k) / 2.0, y: 0.0, w: k, h: 1.0 } }
+    else { let k = have / want; Area { x: 0.0, y: (1.0 - k) / 2.0, w: 1.0, h: k } }
+}

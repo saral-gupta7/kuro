@@ -1,0 +1,137 @@
+/// The library: the films in a folder.
+namespace kuro
+
+pub struct Film {
+    pub path: str, pub name: str, pub folder: bool = false, pub size: u64 = 0, pub when: u64 = 0
+    pub known: bool = false, pub dur: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0, pub codec: str = "", pub picked: bool = false
+}
+
+pub struct Shelf { pub dir: str = "", pub all: Vec<Film> = [], pub shown: Vec<u64> = [], pub at: u64 = 0, pub cols: u64 = 3, pub sift: str = "", pub order: str = "name", pub rev: u64 = 0 }
+
+const ENDINGS: [str; 36] = ["mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg", "m2v", "vob", "ogv", "3gp", "3g2", "mxf", "asf", "divx", "f4v", "rm", "rmvb", "y4m", "ivf", "gif", "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac", "aiff", "wma"]
+
+pub fn is_film(name: str) -> bool { let k = kind_of(name); for e in ENDINGS { if e == k { return true } }; false }
+
+/// Before or after, with numbers in names counted as numbers.
+pub fn natural(a: str, b: str) -> Ordering {
+    let x = a.lower()
+    let y = b.lower()
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < x.len() && j < y.len() {
+        let c = x.byte(i)
+        let d = y.byte(j)
+        if c >= '0' && c <= '9' && d >= '0' && d <= '9' {
+            let m: u64 = 0
+            let n: u64 = 0
+            while i < x.len() && x.byte(i) >= '0' && x.byte(i) <= '9' { m = m.wrapping_mul(10).wrapping_add((x.byte(i) - '0').to_u64()); i += 1 }
+            while j < y.len() && y.byte(j) >= '0' && y.byte(j) <= '9' { n = n.wrapping_mul(10).wrapping_add((y.byte(j) - '0').to_u64()); j += 1 }
+            if m != n { return m.cmp(n) }
+        } else {
+            if c != d { return c.cmp(d) }
+            i += 1
+            j += 1
+        }
+    }
+    (x.len() - i).cmp(y.len() - j)
+}
+
+pub fn Shelf.look(mut l: Shelf, dir: str) -> bool needs { std.sys.Fs } {
+    let got = (try std.sys.Fs.list(dir)).ok()
+    let .Some(found) = move got else { return false }
+    let all: Vec<Film> = []
+    for f in found {
+        if f.name.starts_with(".") { continue }
+        let path = std.path.join(dir, f.name)
+        let folder = f.kind is .Dir
+        if !folder && !is_film(f.name) { continue }
+        let st = (try std.sys.Fs.stat(path)).ok()
+        let one = Film { path, name: f.name.clone(), folder }
+        if st is .Some(x) { one.size = x.len; one.when = x.modified.ns.to_u64() / 1_000_000_000 }
+        // What is known of a film stays known.
+        for o in l.all { if o.known && o.path == one.path && o.size == one.size { one.known = true; one.dur = o.dur; one.w = o.w; one.h = o.h; one.codec = o.codec.clone(); one.picked = o.picked } }
+        all.push(move one)
+    }
+    l.dir = dir.clone()
+    l.all = move all
+    l.arrange()
+    true
+}
+
+/// Puts what passes the sift in order.
+pub fn Shelf.arrange(mut l: Shelf) {
+    let had = if l.at < l.shown.len() && l.shown[l.at] < l.all.len() { l.all[l.shown[l.at]].path.clone() } else { "" }
+    let out: Vec<u64> = []
+    for i in 0..l.all.len() { if passes(l.all[i], l.sift) { out.push(i) } }
+    let order = l.order.clone()
+    let all = l.all.clone()
+    out.sort_by { i, j =>
+        let a = all[i]
+        let b = all[j]
+        if a.folder != b.folder { if a.folder { .Less } else { .Greater } } else {
+            let r: Ordering = match order {
+                "newest" => b.when.cmp(a.when)
+                "size" => b.size.cmp(a.size)
+                "length" => (b.dur * 1000.0).to_u64().cmp((a.dur * 1000.0).to_u64())
+                _ => .Equal
+            }
+            if r is .Equal { natural(a.name, b.name) } else { r }
+        }
+    }
+    l.shown = move out
+    l.at = 0
+    for i in 0..l.shown.len() { if l.all[l.shown[i]].path == had { l.at = i } }
+    l.rev += 1
+}
+
+/// Whether a film is what was typed: words of its name, mkv, 4k, 1080p, 2024, >10min, <500mb.
+pub fn passes(f: Film, sift: str) -> bool {
+    for w in sift.lower().trim().split(" ") {
+        if w.is_empty() { continue }
+        let c = w.byte(0)
+        if (c == '>' || c == '<') && w.len() > 1 {
+            let rest = w[1..].clone()
+            if f.folder { return false }
+            let more = c == '>'
+            if rest.ends_with("b") {
+                let n = read_size(rest) ?? 0
+                if n == 0 { continue }
+                if more != (f.size > n) { return false }
+            } else {
+                let t = read_time(rest.replace("min", "m").replace("sec", "s")) ?? -1.0
+                if t < 0.0 { continue }
+                if !f.known || more != (f.dur > t) { return false }
+            }
+            continue
+        }
+        if f.name.lower().contains(w) || f.codec == w { continue }
+        let short = std.f64.min(f.w, f.h)
+        if w == "4k" && f.known && short >= 2000.0 || w == "1080p" && f.known && short >= 1000.0 && short < 1200.0 || w == "720p" && f.known && short >= 700.0 && short < 800.0 { continue }
+        if w.len() == 4 && w == "${1970 + f.when / 31_556_952}" { continue }
+        return false
+    }
+    true
+}
+
+/// The film the ring is on.
+pub fn Shelf.here(l: Shelf) -> Option<view Film> { if l.at < l.shown.len() { l.all.get_view(l.shown[l.at]) } else { .None } }
+
+/// Those that were picked, or the one the ring is on.
+pub fn Shelf.these(l: Shelf) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in l.shown { if l.all[i].picked { out.push(l.all[i].path.clone()) } }
+    if out.len() == 0 { if l.here() is .Some(f) { if !f.folder { out.push(f.path.clone()) } } }
+    out
+}
+
+/// What is known about a film now.
+pub fn Shelf.learn(mut l: Shelf, path: str, dur: f64, w: f64, h: f64, codec: str) {
+    for f in mut l.all { if f.path == path { f.known = true; f.dur = dur; f.w = w; f.h = h; f.codec = codec.clone() } }
+    l.rev += 1
+}
+
+fn Shelf.move_by(mut l: Shelf, by: i64) {
+    let n = l.shown.len().to_i64()
+    if n == 0 { return }
+    l.at = std.num.clamp(l.at.to_i64() + by, 0, n - 1).to_u64()
+}

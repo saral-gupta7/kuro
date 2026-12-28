@@ -1,0 +1,428 @@
+/// Everything Kuro knows while it runs. Keys and commands change it; the window only shows it, and does what it asks.
+namespace kuro
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Watch, Edit, Colour, Fine, Speed, Library, Menu, Search, Help, Sure, Rename, Welcome }
+
+/// What the lists behind `:` hold.
+@derive(Copy, Eq, Show)
+pub enum Rack { Actions, Settings, Orders, Looks, Sounds, Words, Themes }
+
+/// Which key a second one is waited for.
+@derive(Copy, Eq)
+pub enum Wait { None, G, Z, Mark, Go, Tape, Play, Reg, Inner, Around }
+
+/// What the world outside is asked for.
+pub enum Ask {
+    Open(Vec<str>)
+    Play(bool)
+    Seek { at: f64, exact: bool }
+    Step(i64)
+    /// The parts have changed; go on from `at`.
+    Recut(f64)
+    /// Colours, shape or place of the picture have changed.
+    Wear
+    Rate
+    Loud
+    Voice(i64)
+    LoadWords(str)
+    Beside(str)
+    Make { wish: Wish, clips: Vec<Clip> }
+    Batch { paths: Vec<str>, does: str }
+    Frame(str)
+    ReadText
+    FindScenes
+    FindSilence
+    FindLoudness
+    CopyText(str)
+    CopyFrame
+    Reveal(str)
+    Trash(Vec<str>)
+    Rename { from: str, to: str }
+    Pick
+    Whole
+    Stop
+    Link(bool)
+    Close
+    Quit
+}
+
+pub struct Reg { name: u32, clips: Vec<Clip>, files: Vec<str> }
+@derive(Copy)
+pub struct Spot { name: u32, file: u64, at: f64 }
+pub struct Tape { name: u32, keys: Vec<Key> }
+
+/// A line in a list.
+pub struct Row { pub label: str, pub note: str = "", does: str = "", pub at: u64 = 0 }
+
+pub struct Session {
+    pub mode: Mode = .Library
+    pub rack: Rack = .Actions
+    /// Goes up with everything that may look different.
+    pub rev: u64 = 0
+    pub facts: Facts = Facts {}
+    pub files: Vec<str> = []
+    pub edit: Edit = Edit {}
+    undos: Vec<Edit> = []
+    redos: Vec<Edit> = []
+    pub open: bool = false
+    pub now: f64 = 0.0
+    pub playing: bool = false
+    pub volume: f64 = 1.0
+    pub muted: bool = false
+    /// How fast it is watched. How fast the film is made is `edit.speed`.
+    pub pace: f64 = 1.0
+    /// The last one that wasn't the usual, and what is being typed on the dial.
+    pace_was: f64 = 2.0
+    pub dialled: str = ""
+
+    /// Precise: which step, how much of the film the strip shows, and where a stretch begins and ends; under 0 is nowhere.
+    pub stride: u64 = 0
+    pub fine_span: f64 = 0.0
+    pub fine_a: f64 = -1.0
+    pub fine_b: f64 = -1.0
+
+    /// How far the welcome is, and whether there has been one.
+    pub step_at: u64 = 0
+    pub welcomed: bool = false
+    /// How many stand beside each other in the list of themes.
+    pub cols: u64 = 4
+    theme_was: u64 = 0
+    pub voice: i64 = -1
+
+    /// The stretch that is chosen, and the part of the film the strip shows.
+    pub sel_a: f64 = 0.0
+    pub sel_b: f64 = 0.0
+    pub strip_a: f64 = 0.0
+    pub strip_b: f64 = 0.0
+    pub slider: u64 = 0
+    /// Where the line between before and after stands, or none.
+    pub wipe: Option<f64> = .None
+    pub zoom: f64 = 1.0
+    pub pan_x: f64 = 0.0
+    pub pan_y: f64 = 0.0
+
+    count: u64 = 0
+    counted: bool = false
+    wait: Wait = .None
+    op: u32 = 0
+    reg: u32 = 0
+    regs: Vec<Reg> = []
+    marks: Vec<Spot> = []
+    tapes: Vec<Tape> = []
+    pub taping: u32 = 0
+    tape: Vec<Key> = []
+    replaying: u64 = 0
+    typed: Vec<Key> = []
+    last: Vec<Key> = []
+    last_tape: u32 = 0
+    changed: bool = false
+    /// The look of another film, to be put on this one.
+    carried: Option<Edit> = .None
+    /// The slider that is being moved, counted from 1.
+    gliding: u64 = 0
+
+    pub cues: Vec<Cue> = []
+    pub cues_on: bool = true
+    pub cues_of: i64 = -1
+    pub scenes: Vec<f64> = []
+    scenes_known: bool = false
+    holes: Vec<(f64, f64)> = []
+    holes_known: bool = false
+    /// What to go on with once something is known.
+    pub then: str = ""
+    pub want: str = ""
+
+    pub line: Line = Line {}
+    pub rows: Vec<Row> = []
+    pub row: u64 = 0
+    /// What the menu was opened over, to go back to.
+    pub under: Mode = .Watch
+    /// Only this stretch is meant by the next `:w`.
+    pub part: Option<(f64, f64)> = .None
+    past: Vec<str> = []
+    past_at: u64 = 0
+
+    pub shelf: Shelf = Shelf {}
+    pub help_at: u64 = 0
+    pub note: str = ""
+    pub bad: bool = false
+    pub hush: bool = false
+    pub info: bool = false
+    pub sure: Vec<str> = []
+    pub beside: str = ""
+    /// The operator that waits for a time in the menu.
+    reach: u32 = 0
+    pub asks: Vec<Ask> = []
+    pub home: str = ""
+    /// Where positions and edits are kept; empty keeps nothing.
+    pub store: str = ""
+    pub set: Settings = Settings {}
+    maps: Vec<(u32, str)> = []
+    /// Whether terminals know the `kuro` command.
+    pub linked: bool = false
+}
+
+@derive(Copy)
+pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2 }
+
+pub fn Session.say(mut s: Session, t: str) { s.note = t.clone(); s.bad = false; s.rev += 1 }
+pub fn Session.warn(mut s: Session, t: str) { s.note = t.clone(); s.bad = true; s.rev += 1 }
+
+/// How long the film is, as it is cut.
+pub fn Session.dur(s: Session) -> f64 { long(s.edit.clips) }
+pub fn Session.name(s: Session) -> str { if s.open { std.path.file_name(s.facts.path) ?? "" } else { "Kuro" } }
+
+/// A film has been opened.
+pub fn Session.opened(mut s: Session, move f: Facts) needs { std.sys.Fs } {
+    s.files = [f.path.clone()]
+    s.edit = Edit { clips: [Clip { file: 0, from: 0.0, to: f.dur }] }
+    s.facts = move f
+    s.open = true
+    s.undos = []; s.redos = []
+    s.now = 0.0
+    s.cues = []; s.cues_of = -1
+    s.scenes = []; s.scenes_known = false
+    s.holes = []; s.holes_known = false
+    s.then = ""; s.want = ""
+    s.marks = []
+    s.wipe = .None
+    s.zoom = 1.0; s.pan_x = 0.0; s.pan_y = 0.0
+    s.voice = -1
+    s.beside = ""
+    s.part = .None
+    s.info = false
+    s.fine_a = -1.0; s.fine_b = -1.0; s.fine_span = 0.0
+    s.mode = .Watch
+    s.clear()
+    s.bring_back()
+    s.rev += 1
+}
+
+/// Another film goes on where this one ends. The first one is as it was filmed again.
+pub fn Session.join(mut s: Session, path: str, dur: f64, first: bool) {
+    if first { s.files = [s.facts.path.clone()]; s.edit = Edit { clips: [Clip { file: 0, from: 0.0, to: s.facts.dur }] }; s.now = 0.0 }
+    s.files.push(path.clone())
+    s.edit.clips.push(Clip { file: s.files.len() - 1, from: 0.0, to: dur })
+    s.rev += 1
+}
+
+pub fn Session.closed(mut s: Session) { s.open = false; s.playing = false; s.facts = Facts {}; s.files = []; s.edit = Edit {}; s.cues = []; s.mode = .Library; s.rev += 1 }
+
+fn Session.clear(mut s: Session) { s.count = 0; s.counted = false; s.wait = .None; s.op = 0; s.reg = 0; if s.replaying == 0 { s.typed = [] } }
+
+/// What was typed of something that isn't finished.
+pub fn Session.pending(s: Session) -> str {
+    if s.typed.len() == 0 || !(s.mode is .Watch | .Edit | .Fine) { return "" }
+    let out = ""
+    for k in s.typed { if k.ch >= 32 && k.ch < 0xe000 { out.push(std.text.from_scalar(k.ch)) } }
+    out
+}
+
+fn Session.times(s: Session) -> u64 { if s.counted { std.num.max(s.count, 1) } else { 1 } }
+
+/// Takes on a changed film. The old one can be had back.
+fn Session.change(mut s: Session, move e: Edit, at: f64) {
+    let cut = e.clips != s.edit.clips
+    let same_look = e.tone == s.edit.tone && e.turn == s.edit.turn && e.mirror == s.edit.mirror && e.crop == s.edit.crop
+    let loud = e.gain != s.edit.gain
+    let rate = e.speed != s.edit.speed
+    s.undos.push(s.edit.clone())
+    if s.undos.len() > 200 { let _ = (try s.undos.remove(0)).ok() }
+    s.redos = []
+    s.edit = move e
+    s.changed = true
+    s.after_change(cut, !same_look, loud, rate, at)
+}
+
+fn Session.after_change(mut s: Session, cut: bool, look: bool, loud: bool, rate: bool, at: f64) {
+    if cut {
+        let t = clampf(at, 0.0, s.dur())
+        s.now = t
+        s.asks.push(.Recut(t))
+        s.strip_a = clampf(s.strip_a, 0.0, s.dur())
+        s.strip_b = if s.strip_b <= s.strip_a { s.dur() } else { std.f64.min(s.strip_b, s.dur()) }
+    }
+    if look { s.asks.push(.Wear) }
+    if loud { s.asks.push(.Loud) }
+    if rate { s.asks.push(.Rate) }
+    s.rev += 1
+}
+
+fn Session.step_back(mut s: Session, on: bool) {
+    let from = if on { s.redos.try_pop() } else { s.undos.try_pop() }
+    let .Some(e) = move from else { s.say(if on { "Nothing to do again" } else { "Nothing to undo" }); return }
+    let was = std.mem.replace(mut s.edit, move e)
+    let cut = was.clips != s.edit.clips
+    let look = was.tone != s.edit.tone || was.turn != s.edit.turn || was.mirror != s.edit.mirror || was.crop != s.edit.crop
+    let loud = was.gain != s.edit.gain
+    let rate = was.speed != s.edit.speed
+    let gone = long(was.clips) - s.dur()
+    // Stays with the same picture, where that is still there.
+    let (f, t) = source_of(was.clips, s.now)
+    let at = place_of(s.edit.clips, f, t) ?? s.now
+    if on { s.undos.push(move was) } else { s.redos.push(move was) }
+    s.after_change(cut, look, loud, rate, at)
+    s.say(if cut && gone < -0.05 { "${lasting(0.0 - gone)} came back" } else if cut && gone > 0.05 { "${lasting(gone)} cut" } else if on { "Done again" } else { "Undone" })
+}
+
+/// 4 s, 1:20.
+pub fn lasting(t: f64) -> str { if t < 60.0 { "${tenth(t)} s" } else { clock(t) } }
+
+/// Goes to a time. While a hand still moves, `exact` is false.
+pub fn Session.go(mut s: Session, t: f64, exact: bool) {
+    s.now = clampf(t, 0.0, s.dur())
+    s.asks.push(.Seek { at: s.now, exact })
+    s.rev += 1
+}
+
+pub fn Session.frame(s: Session) -> f64 { if s.facts.fps > 0.0 { 1.0 / s.facts.fps } else { 0.04 } }
+
+/// Times from the film's own file, as they fall in the cut film.
+fn Session.placed(s: Session, all: [f64]) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for t in all { if place_of(s.edit.clips, 0, t) is .Some(p) { out.push(p) } }
+    out
+}
+
+/// Where scenes begin in the film as it is cut, the first and the end as well.
+pub fn Session.bounds(s: Session) -> Vec<f64> {
+    let all: Vec<f64> = [0.0, s.dur()]
+    for t in s.placed(s.scenes) { all.push(t) }
+    for t in seams(s.edit.clips) { all.push(t) }
+    all.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let out: Vec<f64> = []
+    for t in all { if out.len() == 0 || t - out[out.len() - 1] > 0.04 { out.push(t) } }
+    out
+}
+
+pub fn Session.chapter_bounds(s: Session) -> Vec<f64> {
+    let at: Vec<f64> = []
+    for c in s.facts.chapters { at.push(c.at) }
+    let out: Vec<f64> = [0.0]
+    for t in s.placed(at) { if t > 0.04 { out.push(t) } }
+    out.push(s.dur())
+    out
+}
+
+/// The cues as they fall now.
+pub fn Session.cues_now(s: Session) -> Vec<Cue> { cut_cues(s.cues, s.edit.clips, s.edit.shift) }
+
+/// The stretch of `all` that `t` lies in.
+fn around(all: [f64], t: f64) -> (f64, f64) {
+    let a = 0.0
+    for i in 0..all.len() { if all[i] <= t + 0.001 { a = all[i]; if i + 1 < all.len() { let b = all[i + 1]; if t < b - 0.001 { return (a, b) } } } }
+    if all.len() > 1 { (all[all.len() - 2], all[all.len() - 1]) } else { (0.0, a) }
+}
+
+fn hop(all: [f64], t: f64, n: u64, on: bool) -> f64 {
+    let at = t
+    for _ in 0..n {
+        let next = at
+        if on { for x in all { if x > at + 0.05 { next = x; break } } }
+        else { next = 0.0; for x in all { if x < at - 0.6 { next = x } } }
+        at = next
+    }
+    at
+}
+
+/// Asks for the scenes, unless they are known. `then` is done once they are.
+fn Session.need_scenes(mut s: Session, then: str) -> bool {
+    if s.scenes_known { return true }
+    s.then = then.clone()
+    s.say("Finding the scenes…")
+    s.asks.push(.FindScenes)
+    false
+}
+
+pub fn Session.scenes_found(mut s: Session, move all: Vec<f64>) needs { std.sys.Fs } {
+    s.scenes = move all
+    s.scenes_known = true
+    if s.note == "Finding the scenes…" { s.say(if s.scenes.len() == 0 { "This is all one scene" } else { "${s.scenes.len() + 1} scenes" }) }
+    s.go_on("keys ")
+}
+
+pub fn Session.silence_found(mut s: Session, move all: Vec<(f64, f64)>) needs { std.sys.Fs } {
+    s.holes = move all
+    s.holes_known = true
+    s.go_on("g")
+}
+
+fn Session.go_on(mut s: Session, start: str) needs { std.sys.Fs } {
+    if !s.then.starts_with(start) { return }
+    let what = std.mem.take(mut s.then)
+    if what.starts_with("keys ") { for c in what[5..].chars() { s.press(key(c)) } } else { s.run(what) }
+}
+
+/// How loud the film is, once that was measured.
+pub fn Session.loudness_found(mut s: Session, found: Option<(f64, f64)>) {
+    let .Some((whole, peak)) = found else { s.warn("There is nothing to hear in this film"); return }
+    let e = s.edit.clone()
+    e.gain = level(whole, peak)
+    let db = 20.0 * e.gain.log10()
+    if db.abs() < 0.5 { s.say("The sound is level already"); return }
+    let at = s.now
+    s.change(move e, at)
+    s.say("Sound levelled  ·  ${if db > 0.0 { "+" } else { "" }}${tenth(db)} dB")
+}
+
+pub fn Session.words_loaded(mut s: Session, raw: str, of: i64) {
+    s.cues = read_cues(raw)
+    s.cues_of = of
+    if s.cues.len() == 0 { s.warn("There are no words in those subtitles") } else { s.rev += 1 }
+}
+
+/// The chapter that only leads in, while it plays.
+pub fn Session.intro(s: Session) -> Option<f64> {
+    for i in 0..s.facts.chapters.len() {
+        let n = s.facts.chapters[i].name.lower()
+        if !(n.contains("intro") || n.contains("opening") || n.contains("recap") || n.contains("titles")) { continue }
+        let end = if i + 1 < s.facts.chapters.len() { s.facts.chapters[i + 1].at } else { continue }
+        if place_of(s.edit.clips, 0, s.facts.chapters[i].at) is .Some(a) { if place_of(s.edit.clips, 0, end) is .Some(b) { if s.now >= a && s.now < b - 1.0 { return .Some(b) } } }
+    }
+    .None
+}
+
+/// What is told to the session by the player, many times a second.
+pub fn Session.tick(mut s: Session, at: f64, playing: bool) {
+    if s.set.skip && playing { if s.intro() is .Some(b) { s.go(b, true); return } }
+    if playing != s.playing { s.playing = playing; s.rev += 1 }
+    s.now = at
+}
+
+// Where a film was left, and how it was cut, by its name.
+
+fn Session.memory_of(s: Session, path: str) -> str {
+    let h: u64 = 1469598103934665603
+    for i in 0..path.len() { h = (h ^ path.byte(i).to_u64()).wrapping_mul(1099511628211) }
+    "${s.store}/films/$h"
+}
+
+/// Puts by where the film is and what was changed.
+pub fn Session.put_by(s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() || !s.open { return }
+    let near_end = s.now > s.dur() - 10.0 || s.now < 5.0
+    let plain_ = s.edit.is_plain(s.facts.dur)
+    let file = s.memory_of(s.facts.path)
+    if plain_ && near_end { let _ = (try std.sys.Fs.remove(file)).ok(); return }
+    let _ = (try std.sys.Fs.make_dir_all("${s.store}/films")).ok()
+    let text = "at ${plain(if near_end { 0.0 } else { s.now })}\n${s.edit.write(s.files)}"
+    let _ = (try std.sys.Fs.write_atomic(file, text)).ok()
+}
+
+fn Session.bring_back(mut s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let text: str = std.text.from_utf8_lossy(std.sys.Fs.read(s.memory_of(s.facts.path)) ?? [])
+    if text.is_empty() { return }
+    let (e, files) = read_edit(text)
+    if files.len() == 0 || files[0] != s.facts.path || e.clips.len() == 0 { return }
+    for f in files { if !(std.sys.Fs.exists(f) ?? false) { return } }
+    // The file may be another one by now.
+    for c in e.clips { if c.file == 0 && c.to > s.facts.dur + 0.5 { return } }
+    let changed = !e.is_plain(s.facts.dur)
+    s.files = move files
+    s.edit = move e
+    let at = 0.0
+    for l in text.split("\n") { if l.starts_with("at ") { at = std.num.parse_f64(l[3..]) ?? 0.0 } }
+    if s.set.resume && at > 0.0 && at < s.dur() { s.now = at; s.say("Going on from ${clock(at)}") } else if changed { s.say("As you left it. :reset starts over") }
+}

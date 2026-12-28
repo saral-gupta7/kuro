@@ -1,0 +1,82 @@
+/// Colours that are changed while a film plays. One table says what every colour becomes; an export uses the same one.
+namespace reel
+
+/// A part of the picture as it is stored, from 0 to 1, from the top left.
+@derive(Copy)
+pub struct Part { pub x: f64 = 0.0, pub y: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0 }
+
+/// `n` steps each way; red goes round fastest. `bare` stays as it was.
+pub struct Dress { pub n: u64 = 0, pub cube: Vec<f32> = [], pub bare: Part = Part {} }
+
+/// What the Mac needs for it.
+struct Tailor { artist: u64 = 0, cube: u64 = 0, pool: u64 = 0, w: u64 = 0, h: u64 = 0, deep: bool = false, bare: Part = Part {}, space: u64 = 0 }
+
+fn filter(name: str) -> u64 needs { Mac } { Mac.one(Mac.kind(c"CIFilter"), Mac.name(c"filterWithName:"), theirs(name)) }
+
+fn Tailor.wear(mut t: Tailor, d: Dress) needs { Mac } {
+    if t.cube != 0 { Mac.drop(t.cube); t.cube = 0 }
+    t.space = 0
+    t.bare = d.bare
+    if d.n == 0 || d.cube.len() != d.n * d.n * d.n * 4 { return }
+    if t.artist == 0 {
+        let how = table()
+        // Films go by once; keeping what was made on the way only takes room.
+        put(how, "kCIContextCacheIntermediates", whole(0))
+        t.artist = Mac.keep(Mac.one(Mac.kind(c"CIContext"), Mac.name(c"contextWithOptions:"), how))
+    }
+    let c = filter("CIColorCubeWithColorSpace")
+    if c == 0 { return }
+    let raw = Mac.floats(Mac.ask(Mac.kind(c"NSData"), Mac.name(c"alloc")), Mac.name(c"initWithBytes:length:"), d.cube, d.cube.len() * 4)
+    give(c, "inputCubeDimension", whole(d.n))
+    give(c, "inputCubeData", Mac.ask(raw, Mac.name(c"autorelease")))
+    t.cube = Mac.keep(c)
+}
+
+fn Tailor.on(t: Tailor) -> bool { t.cube != 0 }
+
+/// The same picture in its new colours. Whoever asks drops it; 0 when it can't be made.
+fn Tailor.fit(mut t: Tailor, pix: u64, deep: bool) -> u64 needs { Mac } {
+    let w = Mac.wide(pix)
+    let h = Mac.tall(pix)
+    if t.pool == 0 || t.w != w || t.h != h || t.deep != deep {
+        if t.pool != 0 { Mac.drop(t.pool) }
+        t.pool = make_pool(w, h, if deep { P010 } else { NV12 })
+        t.w = w
+        t.h = h
+        t.deep = deep
+    }
+    let out = from_pool(t.pool)
+    if out == 0 { return 0 }
+    Mac.dye(pix, out)
+    let space = Mac.space_in(pix)
+    let was = Mac.one(Mac.kind(c"CIImage"), Mac.name(c"imageWithCVPixelBuffer:"), pix)
+    give(t.cube, "inputColorSpace", space)
+    give(t.cube, "inputImage", was)
+    let img = Mac.ask(t.cube, Mac.name(c"outputImage"))
+    if t.bare.w > 0.0 && t.bare.h > 0.0 {
+        let (fw, fh) = (w.to_f64(), h.to_f64())
+        let left = filter("CICrop")
+        let edge = Mac.one(Mac.kind(c"CIVector"), Mac.name(c"vectorWithString:"), theirs("[${(fw * t.bare.x).round().to_i64()} ${(fh * (1.0 - t.bare.y - t.bare.h)).round().to_i64()} ${(fw * t.bare.w).round().to_i64()} ${(fh * t.bare.h).round().to_i64()}]"))
+        give(left, "inputRectangle", edge)
+        give(left, "inputImage", was)
+        let both = filter("CISourceOverCompositing")
+        give(both, "inputImage", Mac.ask(left, Mac.name(c"outputImage")))
+        give(both, "inputBackgroundImage", img)
+        img = Mac.ask(both, Mac.name(c"outputImage"))
+    }
+    let to = Mac.ask(Mac.one(Mac.ask(Mac.kind(c"CIRenderDestination"), Mac.name(c"alloc")), Mac.name(c"initWithPixelBuffer:"), out), Mac.name(c"autorelease"))
+    if space != 0 { let _ = Mac.one(to, Mac.name(c"setColorSpace:"), space) }
+    let job = Mac.three(t.artist, Mac.name(c"startTaskToRender:toDestination:error:"), img, to, 0)
+    if job == 0 { Mac.drop(out); return 0 }
+    let _ = Mac.one(job, Mac.name(c"waitUntilCompletedAndReturnError:"), 0)
+    // A filter keeps the picture it was given, and with it a buffer of the decoder's.
+    give(t.cube, "inputImage", 0)
+    out
+}
+
+fn Tailor.close(mut t: Tailor) needs { Mac } {
+    if t.cube != 0 { Mac.drop(t.cube) }
+    if t.pool != 0 { Mac.drop(t.pool) }
+    if t.artist != 0 { Mac.drop(t.artist) }
+    t = Tailor {}
+}

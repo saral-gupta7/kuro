@@ -1,0 +1,131 @@
+/// What a Mac's window does that the window kit has no word for. All of it on the window's own thread.
+namespace reel
+
+/// What is held on to between frames.
+pub struct Frame { window: u64 = 0, pinch: u64 = 0, last: f64 = 0.0, buttons: bool = true, awake: u64 = 0 }
+
+fn app() -> u64 needs { Mac } { Mac.ask(Mac.kind(c"NSApplication"), Mac.name(c"sharedApplication")) }
+
+/// Finds the window, and has it listen for a pinch, for files that are dropped on it, and for those the Finder sends.
+pub fn Frame.meet(mut f: Frame) needs { Mac, Calls } {
+    if f.window != 0 { return }
+    let pool = Mac.hold()
+    let all = Mac.ask(app(), Mac.name(c"windows"))
+    if Mac.ask(all, Mac.name(c"count")) > 0 {
+        f.window = Mac.one(all, Mac.name(c"objectAtIndex:"), 0)
+        // The slim kind of bar, with the round buttons in the middle of it.
+        let _ = Mac.one(f.window, Mac.name(c"setToolbarStyle:"), 4)
+        f.pinch = Mac.two(Mac.ask(Mac.kind(c"NSMagnificationGestureRecognizer"), Mac.name(c"alloc")), Mac.name(c"initWithTarget:action:"), 0, 0)
+        let view = Mac.ask(f.window, Mac.name(c"contentView"))
+        let _ = Mac.one(view, Mac.name(c"addGestureRecognizer:"), f.pinch)
+        listen(f.window)
+    }
+    Mac.free(pool)
+}
+
+/// How much larger two fingers have made things since the last time; 1 when they haven't.
+pub fn Frame.pinched(mut f: Frame) -> f64 needs { Mac } {
+    if f.pinch == 0 { return 1.0 }
+    let state = Mac.ask(f.pinch, Mac.name(c"state"))
+    if state != 1 && state != 2 { f.last = 0.0; return 1.0 }
+    let pool = Mac.hold()
+    let said = Mac.one(f.pinch, Mac.name(c"valueForKey:"), theirs("magnification"))
+    let all: [f64; 1] = [0.0]
+    if said != 0 { let _ = Mac.number_in(said, DOUBLE, mut all) }
+    Mac.free(pool)
+    let by = (1.0 + all[0]) / std.f64.max(1.0 + f.last, 0.05)
+    f.last = all[0]
+    if by > 0.05 && by < 20.0 { by } else { 1.0 }
+}
+
+pub fn Frame.is_whole(f: Frame) -> bool needs { Mac } { f.window != 0 && (Mac.ask(f.window, Mac.name(c"styleMask")) & 16384) != 0 }
+pub fn Frame.toggle_whole(f: Frame) needs { Mac } { if f.window != 0 { let _ = Mac.one(f.window, Mac.name(c"toggleFullScreen:"), 0) } }
+
+/// Shows or hides the three round buttons.
+pub fn Frame.show_buttons(mut f: Frame, on: bool) needs { Mac } {
+    if f.window == 0 || f.buttons == on { return }
+    f.buttons = on
+    for i in 0..3u64 { let _ = Mac.one(Mac.one(f.window, Mac.name(c"standardWindowButton:"), i), Mac.name(c"setHidden:"), if on { 0 } else { 1 }) }
+}
+
+/// Memory that was used once and isn't any more goes back to the Mac.
+pub fn give_back() needs { Mac } { let _ = Mac.give_back(0, 0) }
+
+/// Puts the pointer away until it moves again.
+pub fn hide_pointer() needs { Mac } { let _ = Mac.one(Mac.kind(c"NSCursor"), Mac.name(c"setHiddenUntilMouseMoves:"), 1) }
+
+/// Puts Kuro in front of the other programs.
+pub fn come_forward() needs { Mac } { let _ = Mac.one(app(), Mac.name(c"activateIgnoringOtherApps:"), 1) }
+
+/// While a film plays the screen stays on.
+pub fn Frame.stay_awake(mut f: Frame, on: bool) needs { Mac } {
+    if on == (f.awake != 0) { return }
+    let pool = Mac.hold()
+    let me = Mac.ask(Mac.kind(c"NSProcessInfo"), Mac.name(c"processInfo"))
+    // The screen, and that the user is waiting for this.
+    if on { f.awake = Mac.keep(Mac.two(me, Mac.name(c"beginActivityWithOptions:reason:"), (1 << 40) | 0x00ff_ffff, theirs("Playing a film"))) }
+    else { let _ = Mac.one(me, Mac.name(c"endActivity:"), f.awake); Mac.drop(f.awake); f.awake = 0 }
+    Mac.free(pool)
+}
+
+// Files that are dropped on the window, and those that the Finder opens with Kuro. The Mac calls these three by
+// itself; they leave the list where `sent` finds it.
+
+pub extern service Calls {
+    fn add(class: u64, m: u64, f: std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>, kind: std.ffi.CStr) -> u64 = "class_replaceMethod";
+    fn class_of(o: u64) -> u64 = "object_getClass";
+    @c_symbol("kuro_opened") fn opened() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("kuro_over") fn over() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("kuro_dropped") fn dropped() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+}
+
+fn box_of_mail() -> u64 needs { Mac } { Mac.ask(Mac.ask(Mac.kind(c"NSThread"), Mac.name(c"mainThread")), Mac.name(c"threadDictionary")) }
+
+@c_fn("kuro_opened")
+fn on_opened(me: u64, m: u64, who: u64, urls: u64) -> u64 needs { Mac } { put(box_of_mail(), "kuro.sent", urls); 0 }
+
+/// 1 is a copy: the pointer gets a plus.
+@c_fn("kuro_over")
+fn on_over(me: u64, m: u64, drag: u64, x: u64) -> u64 { 1 }
+
+@c_fn("kuro_dropped")
+fn on_dropped(me: u64, m: u64, drag: u64, x: u64) -> u64 needs { Mac } {
+    let kinds = Mac.one(Mac.kind(c"NSArray"), Mac.name(c"arrayWithObject:"), Mac.kind(c"NSURL"))
+    let all = Mac.two(Mac.ask(drag, Mac.name(c"draggingPasteboard")), Mac.name(c"readObjectsForClasses:options:"), kinds, 0)
+    put(box_of_mail(), "kuro.sent", all)
+    1
+}
+
+fn listen(window: u64) needs { Mac, Calls } {
+        let boss = Mac.ask(app(), Mac.name(c"delegate"))
+        if boss != 0 {
+            let _ = Calls.add(Calls.class_of(boss), Mac.name(c"application:openURLs:"), Calls.opened(), c"v@:@@")
+            // It is asked only once what its delegate knows.
+            let _ = Mac.one(app(), Mac.name(c"setDelegate:"), 0)
+            let _ = Mac.one(app(), Mac.name(c"setDelegate:"), boss)
+        }
+        // The one in front gets the pointer, and so the files.
+        let views = Mac.ask(Mac.ask(window, Mac.name(c"contentView")), Mac.name(c"subviews"))
+        let root = Mac.ask(window, Mac.name(c"contentView"))
+        let front = if Mac.ask(views, Mac.name(c"count")) > 0 { Mac.ask(views, Mac.name(c"lastObject")) } else { root }
+        let class = Calls.class_of(front)
+        let _ = Calls.add(class, Mac.name(c"draggingEntered:"), Calls.over(), c"Q@:@")
+        let _ = Calls.add(class, Mac.name(c"draggingUpdated:"), Calls.over(), c"Q@:@")
+        let _ = Calls.add(class, Mac.name(c"performDragOperation:"), Calls.dropped(), c"B@:@")
+        let _ = Mac.one(front, Mac.name(c"registerForDraggedTypes:"), Mac.one(Mac.kind(c"NSArray"), Mac.name(c"arrayWithObject:"), theirs("public.file-url")))
+}
+
+/// Files that came since the last time.
+pub fn sent() -> Vec<str> needs { Mac } {
+    let out: Vec<str> = []
+    let pool = Mac.hold()
+    let mail = box_of_mail()
+    let all = Mac.one(mail, Mac.name(c"objectForKey:"), theirs("kuro.sent"))
+    for i in 0..Mac.ask(all, Mac.name(c"count")) {
+        let p = ours(Mac.ask(Mac.one(all, Mac.name(c"objectAtIndex:"), i), Mac.name(c"path")))
+        if p.starts_with("/") { out.push(p) }
+    }
+    if all != 0 { let _ = Mac.one(mail, Mac.name(c"removeObjectForKey:"), theirs("kuro.sent")) }
+    Mac.free(pool)
+    out
+}

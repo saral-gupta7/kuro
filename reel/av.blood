@@ -1,0 +1,92 @@
+/// FFmpeg's words, as plain numbers: an address, or 0 for nothing.
+namespace reel
+
+/// Every film has its own set of these objects, and only one thread at a time touches a set.
+pub shareable extern service Av {
+    fn copy(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
+    fn copy32(@ptr mut to: [i32], from: u64, n: u64) -> u64 = "memcpy";
+    fn copy64(@ptr mut to: [u64], from: u64, n: u64) -> u64 = "memcpy";
+    fn copy_f(@ptr mut to: [f32], from: u64, n: u64) -> u64 = "memcpy";
+    fn put_f(to: u64, @ptr from: [f32], n: u64) -> u64 = "memcpy";
+    fn put32(to: u64, @ptr from: [i32], n: u64) -> u64 = "memcpy";
+    fn put64(to: u64, @ptr from: [u64], n: u64) -> u64 = "memcpy";
+    fn long(t: u64) -> u64 = "strlen";
+    fn quiet(level: i32) = "av_log_set_level";
+    fn free_at(@ptr mut p: [u64]) = "av_freep";
+
+    fn open(@ptr mut ctx: [u64], path: std.ffi.CStr, kind: u64, @ptr mut how: [u64]) -> i32 = "avformat_open_input";
+    fn look(ctx: u64, how: u64) -> i32 = "avformat_find_stream_info";
+    fn shut(@ptr mut ctx: [u64]) = "avformat_close_input";
+    fn best(ctx: u64, kind: i32, want: i32, like: i32, @ptr mut dec: [u64], flags: i32) -> i32 = "av_find_best_stream";
+    fn read(ctx: u64, pkt: u64) -> i32 = "av_read_frame";
+    fn seek(ctx: u64, stream: i32, at: i64, flags: i32) -> i32 = "av_seek_frame";
+    fn tag(meta: u64, name: std.ffi.CStr, from: u64, flags: i32) -> u64 = "av_dict_get";
+    fn set(@ptr mut d: [u64], name: std.ffi.CStr, v: std.ffi.CStr, flags: i32) -> i32 = "av_dict_set";
+    fn drop_table(@ptr mut d: [u64]) = "av_dict_free";
+    fn turn(matrix: u64) -> f64 = "av_display_rotation_get";
+
+    fn name_of(id: i32) -> u64 = "avcodec_get_name";
+    fn decoder(id: i32) -> u64 = "avcodec_find_decoder";
+    fn decoder_named(name: std.ffi.CStr) -> u64 = "avcodec_find_decoder_by_name";
+    fn context(dec: u64) -> u64 = "avcodec_alloc_context3";
+    fn settle(ctx: u64, par: u64) -> i32 = "avcodec_parameters_to_context";
+    fn start(ctx: u64, dec: u64, how: u64) -> i32 = "avcodec_open2";
+    fn stop(@ptr mut ctx: [u64]) = "avcodec_free_context";
+    fn forget(ctx: u64) = "avcodec_flush_buffers";
+    fn give(ctx: u64, pkt: u64) -> i32 = "avcodec_send_packet";
+    fn take(ctx: u64, frame: u64) -> i32 = "avcodec_receive_frame";
+    fn chip(@ptr mut dev: [u64], kind: i32, name: u64, how: u64, flags: i32) -> i32 = "av_hwdevice_ctx_create";
+    fn down(to: u64, from: u64, flags: i32) -> i32 = "av_hwframe_transfer_data";
+    fn share(r: u64) -> u64 = "av_buffer_ref";
+    fn unshare(@ptr mut r: [u64]) = "av_buffer_unref";
+
+    fn packet() -> u64 = "av_packet_alloc";
+    fn packet_like(p: u64) -> u64 = "av_packet_clone";
+    fn packet_clear(p: u64) = "av_packet_unref";
+    fn packet_free(@ptr mut p: [u64]) = "av_packet_free";
+    fn frame() -> u64 = "av_frame_alloc";
+    fn frame_clear(f: u64) = "av_frame_unref";
+    fn frame_free(@ptr mut f: [u64]) = "av_frame_free";
+    fn like(to: u64, from: u64) -> i32 = "av_frame_copy_props";
+    fn paint(log: u64, pix: u64, frame: u64) -> i32 = "av_vt_pixbuf_set_attachments";
+    fn sort_of(fmt: i32) -> u64 = "av_pix_fmt_desc_get";
+
+    fn sizer(old: u64, w: i32, h: i32, fmt: i32, w2: i32, h2: i32, fmt2: i32, flags: i32, a: u64, b: u64, c: u64) -> u64 = "sws_getCachedContext";
+    fn size(s: u64, from: u64, line: u64, y: i32, h: i32, @ptr to: [u64], @ptr line2: [i32]) -> i32 = "sws_scale";
+    fn sizer_free(s: u64) = "sws_freeContext";
+    fn usual_layout(@ptr mut l: [u64], n: i32) = "av_channel_layout_default";
+    fn mixer(@ptr mut s: [u64], @ptr to: [u64], fmt: i32, rate: i32, from: u64, fmt2: i32, rate2: i32, off: i32, log: u64) -> i32 = "swr_alloc_set_opts2";
+    fn mixer_start(s: u64) -> i32 = "swr_init";
+    fn mixer_free(@ptr mut s: [u64]) = "swr_free";
+    fn mix(s: u64, @ptr to: [u64], n: i32, from: u64, m: i32) -> i32 = "swr_convert";
+    fn room(n: u64) -> u64 = "av_malloc";
+}
+
+fn w64(p: u64, off: u64) -> u64 needs { Av } { let v: [u64; 1] = [0]; let _ = Av.copy64(mut v, p + off, 8); v[0] }
+fn i64_at(p: u64, off: u64) -> i64 needs { Av } { w64(p, off).to_i64() }
+fn w32(p: u64, off: u64) -> i32 needs { Av } { let v: [i32; 1] = [0]; let _ = Av.copy32(mut v, p + off, 4); v[0] }
+fn set32(p: u64, off: u64, v: i32) needs { Av } { let one: [i32; 1] = [v]; let _ = Av.put32(p + off, one, 4) }
+fn set64(p: u64, off: u64, v: u64) needs { Av } { let one: [u64; 1] = [v]; let _ = Av.put64(p + off, one, 8) }
+
+/// Two whole numbers, one over the other. 0 when it is no number.
+fn ratio(p: u64, off: u64) -> f64 needs { Av } {
+    let b = w32(p, off + 4)
+    if b == 0 { 0.0 } else { w32(p, off).to_f64() / b.to_f64() }
+}
+
+/// Words of C's, as ours.
+fn words(p: u64) -> str needs { Av } {
+    if p == 0 { return "" }
+    let n = Av.long(p)
+    if n == 0 { return "" }
+    let b: Vec<u8> = Vec.filled(n, 0)
+    let _ = Av.copy(mut b, p, n)
+    std.text.from_utf8_lossy(b)
+}
+
+/// One of the things a file says about itself.
+fn tagged(meta: u64, name: std.ffi.CStr) -> str needs { Av } {
+    if meta == 0 { return "" }
+    let e = Av.tag(meta, name, 0, 0)
+    if e == 0 { "" } else { words(w64(e, DICT_VALUE)) }
+}

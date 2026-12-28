@@ -1,0 +1,653 @@
+/// What each key does. Counts, operators, text objects, registers, marks, macros and `.` work as they do in Vim; a
+/// scene is what a line is there.
+namespace kuro
+
+pub fn Session.press(mut s: Session, k: Key) needs { std.sys.Fs } {
+    s.rev += 1
+    if s.taping != 0 && s.replaying == 0 { s.tape.push(k) }
+    if !s.note.is_empty() && s.then.is_empty() { s.note = "" }
+    match s.mode {
+        .Watch => s.watching(k)
+        .Edit => s.editing(k)
+        .Colour => s.colouring(k)
+        .Fine => s.finely(k)
+        .Speed => s.pacing(k)
+        .Welcome => s.welcoming(k)
+        .Library => s.browsing(k)
+        .Menu | .Search | .Rename => s.in_line(k)
+        .Help => s.helping(k)
+        .Sure => {
+            if k.ch == ENTER || k.ch == 'y' { s.asks.push(.Trash(std.mem.take(mut s.sure))) }
+            s.sure = []
+            s.mode = s.under
+        }
+    }
+}
+
+/// Presses several keys as one: for macros, `.` and maps.
+fn Session.replay(mut s: Session, keys: [Key]) needs { std.sys.Fs } {
+    if s.replaying > 8 { s.warn("That goes round in circles"); return }
+    s.replaying += 1
+    let all = keys.to_vec()
+    for k in all { s.press(k) }
+    s.replaying -= 1
+}
+
+pub fn keys_of(t: str) -> Vec<Key> {
+    let out: Vec<Key> = []
+    let i: u64 = 0
+    while i < t.len() {
+        let rest: view str = t[i..]
+        let hit = false
+        for (name, ch) in [("<cr>", ENTER), ("<esc>", ESC), ("<space>", 32), ("<tab>", TAB), ("<left>", LEFT), ("<right>", RIGHT), ("<up>", UP), ("<down>", DOWN), ("<bs>", RUBOUT), ("<lt>", 60)] {
+            if !hit && rest.len() >= name.len() && rest[..name.len()].lower() == name { out.push(key(ch)); i += name.len(); hit = true }
+        }
+        if hit { continue }
+        if rest.len() >= 5 && rest[..3].lower() == "<c-" && rest.byte(4) == '>' { out.push(Key { ch: rest.byte(3).to_u32(), ctrl: true }); i += 5; continue }
+        out.push(key(std.text.scalar_at(t, i)))
+        i += std.num.max(std.text.scalar_len(t.byte(i)), 1)
+    }
+    out
+}
+
+/// Counts and what is waited for. True when the key was used up by that.
+fn Session.gathers(mut s: Session, k: Key) -> bool needs { std.sys.Fs } {
+    if k.ctrl || k.alt { return false }
+    if s.wait is .None {
+        if k.ch >= '1' && k.ch <= '9' || k.ch == '0' && s.counted {
+            s.count = std.num.min(s.count * 10 + (k.ch - '0').to_u64(), 99999)
+            s.counted = true
+            return true
+        }
+        return false
+    }
+    let w = s.wait
+    s.wait = .None
+    if k.ch == ESC { s.clear(); return true }
+    match w {
+        .Mark => {
+            let (f, t) = source_of(s.edit.clips, s.now)
+            let next: Vec<Spot> = []
+            for m in s.marks { if m.name != k.ch { next.push(m) } }
+            next.push(Spot { name: k.ch, file: f, at: t })
+            s.marks = move next
+            s.say("Marked ${std.text.from_scalar(k.ch)}")
+            s.clear()
+        }
+        .Go => {
+            let to: Option<f64> = .None
+            for m in s.marks { if m.name == k.ch { to = place_of(s.edit.clips, m.file, m.at) } }
+            if to is .Some(t) { s.moved(t) } else { s.say("There is no mark ${std.text.from_scalar(k.ch)}"); s.clear() }
+        }
+        .Tape => { s.taping = k.ch; s.tape = []; s.say("Recording ${std.text.from_scalar(k.ch)}"); s.clear() }
+        .Play => {
+            let name = if k.ch == '@' { s.last_tape } else { k.ch }
+            let n = s.times()
+            s.clear()
+            let keys: Vec<Key> = []
+            for t in s.tapes { if t.name == name { keys = t.keys.clone() } }
+            if keys.len() == 0 { s.say("Nothing recorded there"); return true }
+            s.last_tape = name
+            for _ in 0..std.num.min(n, 200) { s.replay(keys) }
+        }
+        .Reg => s.reg = k.ch
+        .G => s.after_g(k)
+        .Z => s.after_z(k)
+        .Inner | .Around => {
+            if k.ch == 't' && s.op == 'y' { s.asks.push(.ReadText); s.clear(); return true }
+            if (k.ch == 's' || k.ch == 'w' || k.ch == 'p') && !s.scenes_known { let all = "keys ${s.pending()}"; s.clear(); let _ = s.need_scenes(all); return true }
+            if s.object(k.ch) is .Some((a, b)) { s.operate(a, b) } else { s.clear() }
+        }
+        .None => ()
+    }
+    true
+}
+
+fn Session.after_g(mut s: Session, k: Key) needs { std.sys.Fs } {
+    match k.ch {
+        'g' => { s.moved(0.0); return }
+        'x' => s.ask_menu("w ")
+        'y' => { s.carry_look(true) }
+        'p' => { s.carry_look(false) }
+        'r' => s.asks.push(.Reveal(s.facts.path.clone()))
+        's' => { s.clear(); s.open_dial(); return }
+        '=' => s.flip_pace()
+        _ => ()
+    }
+    s.clear()
+}
+
+fn Session.after_z(mut s: Session, k: Key) {
+    match k.ch {
+        'i' | '+' => s.zoom_by(1.25)
+        'o' | '-' => s.zoom_by(0.8)
+        _ => { s.zoom = 1.0; s.pan_x = 0.0; s.pan_y = 0.0; s.asks.push(.Wear) }
+    }
+    s.clear()
+}
+
+pub fn Session.zoom_by(mut s: Session, k: f64) {
+    s.zoom = clampf(s.zoom * k, 1.0, 12.0)
+    if s.zoom < 1.01 { s.zoom = 1.0; s.pan_x = 0.0; s.pan_y = 0.0 }
+    s.pan(0.0, 0.0)
+}
+
+/// Moves a picture that is larger than its room. In parts of the room.
+pub fn Session.pan(mut s: Session, dx: f64, dy: f64) {
+    let far = (s.zoom - 1.0) / 2.0
+    s.pan_x = clampf(s.pan_x + dx, 0.0 - far, far)
+    s.pan_y = clampf(s.pan_y + dy, 0.0 - far, far)
+    s.rev += 1
+}
+
+/// A motion came to its end: go there, or do to all on the way what was asked for.
+fn Session.moved(mut s: Session, t: f64) needs { std.sys.Fs } {
+    if s.op != 0 { s.operate(std.f64.min(s.now, t), std.f64.max(s.now, t)); return }
+    s.go(t, true)
+    s.clear()
+}
+
+/// Where a motion leads, or nothing when the key is none.
+fn Session.motion(mut s: Session, k: Key) -> Option<f64> {
+    let n = s.times()
+    let by = n.to_f64()
+    match k.ch {
+        'h' | LEFT => .Some(s.now - by * s.set.step)
+        'l' | RIGHT => .Some(s.now + by * s.set.step)
+        'H' => .Some(s.now - by * s.frame())
+        'L' => .Some(s.now + by * s.frame())
+        'w' => .Some(hop(s.bounds(), s.now, n, true))
+        'b' => .Some(hop(s.bounds(), s.now, n, false))
+        'e' => .Some(hop(s.bounds(), s.now, n, true) - s.frame())
+        '}' => .Some(hop(s.chapter_bounds(), s.now, n, true))
+        '{' => .Some(hop(s.chapter_bounds(), s.now, n, false))
+        ')' | '(' => {
+            let all = s.cues_now()
+            let t = s.now
+            for _ in 0..n { t = next_cue(all, t, k.ch == ')') ?? t }
+            .Some(t)
+        }
+        '0' | '^' | HOME => .Some(0.0)
+        '$' | END => .Some(s.dur())
+        'G' => .Some(if s.counted { clampf(s.count.to_f64() / 100.0, 0.0, 1.0) * s.dur() } else { s.dur() })
+        '%' => .Some(clampf(by / 100.0, 0.0, 1.0) * s.dur())
+        _ => .None
+    }
+}
+
+/// What a text object means here.
+fn Session.object(mut s: Session, c: u32) -> Option<(f64, f64)> {
+    match c {
+        's' | 'w' | 'p' => .Some(around(s.bounds(), s.now))
+        'c' => .Some(around(s.chapter_bounds(), s.now))
+        '"' | 'l' => {
+            for q in s.cues_now() { if q.to > s.now { return .Some((q.from, q.to)) } }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// Does to a stretch what the waiting operator says.
+fn Session.operate(mut s: Session, a0: f64, b0: f64) needs { std.sys.Fs } {
+    let a = clampf(a0, 0.0, s.dur())
+    let b = clampf(b0, 0.0, s.dur())
+    let op = s.op
+    if b - a < 0.001 { s.clear(); return }
+    match op {
+        'd' | 'x' => { s.cut_out(a, b); s.note_change() }
+        'y' => { s.put_in_reg(a, b); s.say("Copied ${lasting(b - a)}") }
+        'c' => { s.part = .Some((a, b)); s.ask_menu("w ") }
+        'v' => s.start_edit(a, b)
+        _ => ()
+    }
+    s.clear()
+}
+
+/// Keeps the keys of a change, for `.`.
+fn Session.note_change(mut s: Session) { if s.replaying == 0 { s.last = s.typed.clone() } }
+
+fn Session.put_in_reg(mut s: Session, a: f64, b: f64) {
+    let name: u32 = if s.reg == 0 { '"' } else { s.reg }
+    let next: Vec<Reg> = []
+    for r in s.regs { if r.name != name && r.name != '"' { next.push(r.clone()) } }
+    let clips = between(s.edit.clips, a, b)
+    if name != '"' { next.push(Reg { name: '"', clips: clips.clone(), files: s.files.clone() }) }
+    next.push(Reg { name, clips: move clips, files: s.files.clone() })
+    s.regs = move next
+}
+
+pub fn Session.cut_out(mut s: Session, a: f64, b: f64) {
+    if b - a >= s.dur() - 0.05 { s.warn("That is all of the film"); return }
+    s.put_in_reg(a, b)
+    let e = s.edit.clone()
+    e.clips = without(e.clips, a, b)
+    let at = if s.now > b { s.now - (b - a) } else if s.now > a { a } else { s.now }
+    s.change(move e, at)
+    s.say("${lasting(b - a)} cut  ·  u brings it back")
+}
+
+fn Session.put_in(mut s: Session) {
+    let name: u32 = if s.reg == 0 { '"' } else { s.reg }
+    let got: Option<Reg> = .None
+    for r in s.regs { if r.name == name { got = .Some(r.clone()) } }
+    let .Some(r) = move got else { s.say("Nothing was copied yet"); return }
+    let clips: Vec<Clip> = []
+    // Other films may be meant: their files are taken along.
+    for c in r.clips {
+        let f = r.files[c.file].clone()
+        let i = s.files.len()
+        for j in 0..s.files.len() { if s.files[j] == f { i = j } }
+        if i == s.files.len() { s.files.push(f) }
+        clips.push(Clip { file: i, from: c.from, to: c.to })
+    }
+    let e = s.edit.clone()
+    for _ in 0..std.num.min(s.times(), 100) { e.clips = with(e.clips, s.now, clips) }
+    let more = long(clips)
+    let at = s.now
+    s.change(move e, at)
+    s.note_change()
+    s.say("${lasting(more)} put in")
+}
+
+fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if !s.open {
+        match k.ch { ':' | '/' => s.ask_menu(""), '?' => s.mode = .Help, 'o' => s.asks.push(.Pick), _ => s.mode = .Library }
+        return
+    }
+    if s.replaying == 0 { s.typed.push(k) }
+    if s.gathers(k) { return }
+    if k.ctrl {
+        match k.ch {
+            'r' => for _ in 0..s.times() { s.step_back(true) }
+            'd' | 'f' => s.go(s.now + 60.0, true)
+            'u' | 'b' => s.go(s.now - 60.0, true)
+            'g' => s.info = !s.info
+            _ => ()
+        }
+        s.clear()
+        return
+    }
+    if s.replaying == 0 { for m in s.maps { if m.0 == k.ch && s.op == 0 { let does = m.1.clone(); s.clear(); s.do_map(does); return } } }
+    // Scenes first have to be found. What was typed is done again once they are.
+    let scenic = k.ch == 'w' || k.ch == 'b' || k.ch == 'e' || s.op != 0 && k.ch == s.op
+    if scenic && !s.scenes_known {
+        let all = "keys ${s.pending()}"
+        if s.replaying > 0 { all = "keys ${std.text.from_scalar(k.ch)}" }
+        s.clear()
+        let _ = s.need_scenes(all)
+        return
+    }
+    s.reach = 0
+    if s.op != 0 {
+        // As far as a time that is typed: d:1:30.
+        if k.ch == ':' { let op = s.op; s.clear(); s.ask_menu(""); s.reach = op; return }
+        if k.ch == s.op {
+            let (a, b) = around(s.bounds(), s.now)
+            let all = s.bounds()
+            for _ in 1..s.times() { b = hop(all, b - 0.01, 1, true) }
+            s.operate(a, b)
+            return
+        }
+        if k.ch == 'i' { s.wait = .Inner; return }
+        if k.ch == 'a' { s.wait = .Around; return }
+        if k.ch == 'g' { s.wait = .G; return }
+        if k.ch == '\'' || k.ch == '`' { s.wait = .Go; return }
+        if s.motion(k) is .Some(t) { s.moved(t) } else { s.clear() }
+        return
+    }
+    let hold = false
+    match k.ch {
+        ' ' => s.asks.push(.Play(!s.playing))
+        'j' | DOWN => s.louder(0.0 - 0.05 * s.times().to_f64())
+        'k' | UP => s.louder(0.05 * s.times().to_f64())
+        'H' => s.asks.push(.Step(0 - s.times().to_i64()))
+        'L' => s.asks.push(.Step(s.times().to_i64()))
+        'd' | 'y' | 'c' => { s.op = k.ch; hold = true }
+        'x' => { s.op = 'x'; s.operate(s.now, s.now + s.frame() * s.times().to_f64()) }
+        'D' => { s.op = 'd'; s.operate(s.now, s.dur()) }
+        'p' | 'P' => s.put_in()
+        'u' => for _ in 0..s.times() { s.step_back(false) }
+        '.' => if s.last.len() > 0 { let again = s.last.clone(); let n = s.times(); s.clear(); for _ in 0..n { s.replay(again) } } else { s.say("Nothing to do again yet") }
+        '>' | '<' => s.faster(k.ch == '>', s.times())
+        ']' | '[' => s.finer(k.ch == ']', s.times())
+        't' => s.start_fine()
+        '=' => s.run("level")
+        '!' => s.ask_menu("filter ")
+        'v' => s.start_edit_here()
+        'K' => { s.mode = .Colour }
+        '-' => s.go_library()
+        ':' => s.ask_menu("")
+        '/' => s.ask_search()
+        'n' => s.next_found(true)
+        'N' => s.next_found(false)
+        'm' => { s.wait = .Mark; hold = true }
+        '\'' | '`' => { s.wait = .Go; hold = true }
+        'g' => { s.wait = .G; hold = true }
+        'z' => { s.wait = .Z; hold = true }
+        '"' => { s.wait = .Reg; hold = true }
+        'q' => if s.taping != 0 { s.stop_tape() } else { s.wait = .Tape; hold = true }
+        '@' => { s.wait = .Play; hold = true }
+        'r' => s.turn_by(s.times())
+        'R' => s.turn_by(4 - s.times() % 4)
+        'f' => { let e = s.edit.clone(); e.mirror = !e.mirror; let at = s.now; s.change(move e, at); s.note_change() }
+        'F' | ENTER => if k.ch == ENTER && s.intro() is .Some(_) { s.go(s.intro() ?? 0.0, true) } else { s.asks.push(.Whole) }
+        '\\' => s.toggle_wipe()
+        's' => s.asks.push(.Frame(""))
+        'S' => s.ask_rack(.Words)
+        'A' => s.ask_rack(.Sounds)
+        'M' => { s.muted = !s.muted; s.asks.push(.Loud); s.say(if s.muted { "Muted" } else { "Sound on" }) }
+        'i' => s.info = !s.info
+        'o' => s.asks.push(.Pick)
+        'O' => s.asks.push(.Reveal(s.facts.path.clone()))
+        'J' => s.beside_film(1)
+        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
+        ESC => { if s.info { s.info = false } else if s.wipe is .Some(_) { s.wipe = .None; s.asks.push(.Wear) } else if s.zoom > 1.0 { s.after_z(key('0')) } else if !s.beside.is_empty() { s.run("only") } else if s.hush { s.hush = false } else { s.asks.push(.Stop) } }
+        _ => if s.motion(k) is .Some(t) { s.moved(t); return }
+    }
+    if !hold { s.clear() }
+}
+
+/// The dial for the speed, over whatever is going on.
+pub fn Session.open_dial(mut s: Session) { if !(s.mode is .Speed) { s.under = if s.mode is .Menu { s.under } else { s.mode }; s.mode = .Speed; s.dialled = "" }; s.rev += 1 }
+
+fn Session.do_map(mut s: Session, does: str) needs { std.sys.Fs } {
+    if does.starts_with(":") { let body: str = does[1..].clone(); let t = body.replace("<cr>", "").replace("<CR>", ""); s.run(t) } else { let all = keys_of(does); s.replay(all) }
+}
+
+fn Session.stop_tape(mut s: Session) {
+    // The `q` that ends it is no part of it.
+    if s.tape.len() > 0 { let _ = s.tape.try_pop() }
+    let next: Vec<Tape> = []
+    for t in s.tapes { if t.name != s.taping { next.push(t.clone()) } }
+    next.push(Tape { name: s.taping, keys: std.mem.take(mut s.tape) })
+    s.tapes = move next
+    s.say("Recorded.  @${std.text.from_scalar(s.taping)} plays it")
+    s.taping = 0
+}
+
+pub fn Session.louder(mut s: Session, by: f64) {
+    s.muted = false
+    s.volume = clampf(((s.volume + by) * 100.0).round() / 100.0, 0.0, 1.0)
+    s.asks.push(.Loud)
+    s.say("Volume ${(s.volume * 100.0).round().to_u64()}")
+}
+
+/// 1.25, 1.5, 2.
+pub fn hundredth(v: f64) -> str { let n = (v * 100.0).round().to_u64(); if n % 10 == 0 { tenth(v) } else { "${n / 100}.${if n % 100 < 10 { "0" } else { "" }}${n % 100}" } }
+
+fn Session.turn_by(mut s: Session, n: u64) {
+    let e = s.edit.clone()
+    e.turn = (e.turn + n) % 4
+    let at = s.now
+    s.change(move e, at)
+    s.note_change()
+}
+
+fn Session.toggle_wipe(mut s: Session) {
+    if s.wipe is .Some(_) { s.wipe = .None } else if s.edit.tone.is_plain() { s.say("The colours are as they were filmed"); return } else { s.wipe = .Some(0.5) }
+    s.asks.push(.Wear)
+}
+
+/// The film after this one in its folder, or before it.
+fn Session.beside_film(mut s: Session, by: i64) {
+    let n = s.shelf.shown.len()
+    let at = n
+    for i in 0..n { if s.shelf.all[s.shelf.shown[i]].path == s.facts.path { at = i } }
+    if at == n { return }
+    let i = at.to_i64() + by
+    if i < 0 || i >= n.to_i64() || s.shelf.all[s.shelf.shown[i.to_u64()]].folder { s.say("That was the last one here"); return }
+    s.shelf.at = i.to_u64()
+    s.asks.push(.Open([s.shelf.all[s.shelf.shown[i.to_u64()]].path.clone()]))
+}
+
+fn Session.go_library(mut s: Session) needs { std.sys.Fs } {
+    if s.shelf.dir.is_empty() && s.open { let _ = s.shelf.look(std.path.parent(s.facts.path) ?? "/") }
+    s.asks.push(.Play(false))
+    s.mode = .Library
+    for i in 0..s.shelf.shown.len() { if s.shelf.all[s.shelf.shown[i]].path == s.facts.path { s.shelf.at = i } }
+}
+
+/// Carries colours and shape from one film to the next.
+fn Session.carry_look(mut s: Session, take: bool) {
+    if take { s.carried = .Some(Edit { tone: s.edit.tone, turn: s.edit.turn, mirror: s.edit.mirror, crop: s.edit.crop, gain: s.edit.gain }); s.say("Copied its colours and shape.  gp puts them on another film"); return }
+    let .Some(c) = s.carried.clone() else { s.say("gy copies the look of a film first"); return }
+    let e = s.edit.clone()
+    e.tone = c.tone; e.turn = c.turn; e.mirror = c.mirror; e.crop = c.crop
+    let at = s.now
+    s.change(move e, at)
+    s.note_change()
+}
+
+// Edit: a stretch of the film is chosen on a strip of its pictures.
+
+fn Session.start_edit_here(mut s: Session) {
+    let (a, b) = around(s.bounds(), s.now)
+    // Without scenes, or in a long one, a few seconds about here.
+    if b - a > 60.0 || !s.scenes_known { a = std.f64.max(s.now - 2.0, 0.0); b = std.f64.min(s.now + 4.0, s.dur()) }
+    s.start_edit(a, b)
+}
+
+fn Session.start_edit(mut s: Session, a: f64, b: f64) {
+    s.mode = .Edit
+    s.sel_a = a
+    s.sel_b = b
+    s.asks.push(.Play(false))
+    // Long films show some minutes at a time, so that seconds can still be told apart.
+    let span = clampf((b - a) * 8.0, 60.0, s.dur())
+    let mid = (a + b) / 2.0
+    s.strip_a = clampf(mid - span / 2.0, 0.0, std.f64.max(s.dur() - span, 0.0))
+    s.strip_b = std.f64.min(s.strip_a + span, s.dur())
+}
+
+/// Moves the strip along, so that the selection is on it.
+fn Session.show_sel(mut s: Session) {
+    let span = s.strip_b - s.strip_a
+    if s.sel_b > s.strip_b { s.strip_b = std.f64.min(s.sel_b + span * 0.1, s.dur()); s.strip_a = std.f64.max(s.strip_b - span, 0.0) }
+    if s.sel_a < s.strip_a { s.strip_a = std.f64.max(s.sel_a - span * 0.1, 0.0); s.strip_b = std.f64.min(s.strip_a + span, s.dur()) }
+}
+
+/// Chooses from `a` to `b`, and shows the picture at the end that moved.
+pub fn Session.choose(mut s: Session, a: f64, b: f64, exact: bool) {
+    let f = s.frame()
+    let moved_end = b != s.sel_b && a == s.sel_a
+    s.sel_a = clampf(a, 0.0, std.f64.max(s.dur() - f, 0.0))
+    s.sel_b = clampf(b, s.sel_a + f, s.dur())
+    s.show_sel()
+    s.go(if moved_end { s.sel_b - f } else { s.sel_a }, exact)
+}
+
+fn Session.editing(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if s.replaying == 0 { s.typed.push(k) }
+    if s.gathers(k) { return }
+    if k.ctrl { if k.ch == 'r' { s.step_back(true); s.fit_sel() }; s.clear(); return }
+    let n = s.times().to_f64()
+    let f = s.frame()
+    let len = s.sel_b - s.sel_a
+    match k.ch {
+        'h' | LEFT => { let a = std.f64.max(s.sel_a - n, 0.0); s.choose(a, a + len, true) }
+        'l' | RIGHT => { let b = std.f64.min(s.sel_b + n, s.dur()); s.choose(b - len, b, true) }
+        'H' => { let a = std.f64.max(s.sel_a - n * f, 0.0); s.choose(a, a + len, true) }
+        'L' => { let b = std.f64.min(s.sel_b + n * f, s.dur()); s.choose(b - len, b, true) }
+        'w' => s.choose(s.sel_a, s.sel_b + n, true)
+        'b' => s.choose(s.sel_a, std.f64.max(s.sel_b - n, s.sel_a + f), true)
+        'W' => s.choose(s.sel_a, s.sel_b + n * f, true)
+        'B' => s.choose(s.sel_a, s.sel_b - n * f, true)
+        'o' => s.go(if s.now > (s.sel_a + s.sel_b) / 2.0 { s.sel_a } else { s.sel_b - f }, true)
+        's' => if s.scenes_known { let (a, b) = around(s.bounds(), s.sel_a); s.choose(a, b, true) } else { let _ = s.need_scenes("keys s") }
+        ')' => if s.scenes_known { let (a, b) = around(s.bounds(), s.sel_b + 0.01); s.choose(a, b, true) } else { let _ = s.need_scenes("keys )") }
+        '(' => if s.scenes_known { let (a, b) = around(s.bounds(), std.f64.max(s.sel_a - 0.05, 0.0)); s.choose(a, b, true) } else { let _ = s.need_scenes("keys (") }
+        '0' => s.choose(0.0, len, true)
+        '$' | 'G' => s.choose(s.dur() - len, s.dur(), true)
+        'j' | DOWN | '-' => s.zoom_strip(1.6)
+        'k' | UP | '+' => s.zoom_strip(1.0 / 1.6)
+        ' ' => { if s.playing { s.asks.push(.Play(false)) } else { s.go(s.sel_a, true); s.asks.push(.Play(true)) } }
+        'd' | 'x' | ENTER | DELETE | RUBOUT => {
+            s.op = 'd'
+            let (a, b) = (s.sel_a, s.sel_b)
+            s.operate(a, b)
+            s.go(std.f64.min(a, s.dur()), true)
+            s.fit_sel()
+        }
+        'y' => { s.op = 'y'; let (a, b) = (s.sel_a, s.sel_b); s.operate(a, b) }
+        't' => {
+            let e = s.edit.clone()
+            e.clips = between(e.clips, s.sel_a, s.sel_b)
+            s.change(move e, 0.0)
+            s.say("Only this is left.  u brings back the rest")
+            s.sel_a = 0.0
+            s.sel_b = s.dur()
+            s.strip_a = 0.0
+            s.strip_b = s.dur()
+        }
+        'c' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_menu("w ") }
+        'p' => { s.now = s.sel_a; s.put_in(); s.fit_sel() }
+        'u' => { s.step_back(false); s.fit_sel() }
+        ':' | '/' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_menu("") }
+        'g' => { s.wait = .G; return }
+        '"' => { s.wait = .Reg; return }
+        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
+        ESC | 'v' => { s.mode = .Watch; s.part = .None }
+        _ => ()
+    }
+    s.clear()
+}
+
+fn Session.fit_sel(mut s: Session) {
+    let f = s.frame()
+    s.sel_a = clampf(s.sel_a, 0.0, std.f64.max(s.dur() - f, 0.0))
+    s.sel_b = clampf(s.sel_b, s.sel_a + f, std.f64.max(s.dur(), s.sel_a + f))
+    s.strip_b = std.f64.min(s.strip_b, s.dur())
+    s.show_sel()
+}
+
+pub fn Session.zoom_strip(mut s: Session, k: f64) {
+    let span = clampf((s.strip_b - s.strip_a) * k, std.f64.min(4.0, s.dur()), s.dur())
+    let mid = (s.sel_a + s.sel_b) / 2.0
+    s.strip_a = clampf(mid - span / 2.0, 0.0, std.f64.max(s.dur() - span, 0.0))
+    s.strip_b = s.strip_a + span
+    s.rev += 1
+}
+
+// Colour: four sliders, one at a time.
+
+/// Sets a slider. A hand that pulls it makes one change of the whole way.
+pub fn Session.slide(mut s: Session, i: u64, v: i64, more: bool) {
+    let t = s.edit.tone
+    t.set(i, v)
+    if t == s.edit.tone { return }
+    if more { s.edit.tone = t; s.asks.push(.Wear); s.rev += 1 } else {
+        let e = s.edit.clone()
+        e.tone = t
+        let at = s.now
+        s.change(move e, at)
+    }
+}
+
+fn Session.colouring(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if s.gathers(k) { return }
+    if k.ctrl { if k.ch == 'r' { s.step_back(true) }; s.clear(); return }
+    let n = s.times().to_i64()
+    let i = s.slider
+    let v = s.edit.tone.get(i)
+    // Many small steps on one slider are one change.
+    let more = s.gliding == i + 1
+    let glide: u64 = 0
+    match k.ch {
+        'j' | DOWN | TAB => s.slider = (i + 1) % SLIDERS.len()
+        'k' | UP | BACK_TAB => s.slider = (i + SLIDERS.len() - 1) % SLIDERS.len()
+        'h' | LEFT => { s.slide(i, v - n, more); glide = i + 1 }
+        'l' | RIGHT => { s.slide(i, v + n, more); glide = i + 1 }
+        'H' => { s.slide(i, v - 10 * n, more); glide = i + 1 }
+        'L' => { s.slide(i, v + 10 * n, more); glide = i + 1 }
+        '0' | 'x' => s.slide(i, 0, false)
+        'U' => { let e = s.edit.clone(); e.tone = Tone {}; let at = s.now; s.change(move e, at) }
+        't' => { let e = s.edit.clone(); e.tone.look = (e.tone.look + 1) % LOOKS.len(); let l = e.tone.look; let at = s.now; s.change(move e, at); s.say("${LOOKS[l].name}  ·  ${LOOKS[l].note}") }
+        '!' => { s.under = .Colour; s.ask_menu("filter ") }
+        '\\' => s.toggle_wipe()
+        ' ' => s.asks.push(.Play(!s.playing))
+        'u' => s.step_back(false)
+        'g' => { s.wait = .G; return }
+        ':' | '/' => s.ask_menu("")
+        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
+        ESC | 'K' | ENTER | 'q' => { s.mode = .Watch; if s.wipe is .Some(_) { s.wipe = .None; s.asks.push(.Wear) } }
+        _ => ()
+    }
+    s.gliding = glide
+    s.clear()
+}
+
+// The library.
+
+fn Session.browsing(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if s.gathers_g(k) { return }
+    let n = s.times().to_i64()
+    let cols = s.shelf.cols.to_i64()
+    if k.ctrl {
+        match k.ch { 'd' | 'f' => s.shelf.move_by(cols * 3), 'u' | 'b' => s.shelf.move_by(0 - cols * 3), _ => () }
+        s.clear()
+        return
+    }
+    match k.ch {
+        'h' | LEFT => s.shelf.move_by(0 - n)
+        'l' | RIGHT => s.shelf.move_by(n)
+        'j' | DOWN => s.shelf.move_by(n * cols)
+        'k' | UP => s.shelf.move_by(0 - n * cols)
+        'G' | END => s.shelf.move_by(1_000_000)
+        HOME => s.shelf.move_by(0 - 1_000_000)
+        ENTER | ' ' => s.enter_film()
+        '-' | RUBOUT => {
+            let up: str = std.path.parent(s.shelf.dir) ?? ""
+            let from = s.shelf.dir.clone()
+            if !up.is_empty() { s.go_folder(up); for i in 0..s.shelf.shown.len() { if s.shelf.all[s.shelf.shown[i]].path == from { s.shelf.at = i } } }
+        }
+        'm' | 'x' => { if s.shelf.at < s.shelf.shown.len() { let i = s.shelf.shown[s.shelf.at]; s.shelf.all[i].picked = !s.shelf.all[i].picked; s.shelf.move_by(1) } }
+        'a' => { let on = false; for i in s.shelf.shown { if !s.shelf.all[i].picked && !s.shelf.all[i].folder { on = true } }; for i in s.shelf.shown.clone() { if !s.shelf.all[i].folder { s.shelf.all[i].picked = on } } }
+        '/' => { s.under = .Library; s.mode = .Search; s.line = Line.of(s.shelf.sift.clone()) }
+        ':' => s.ask_menu("")
+        'O' => s.ask_rack(.Orders)
+        'o' => s.asks.push(.Pick)
+        'r' => if s.shelf.here() is .Some(f) { let name = f.name.clone(); s.under = .Library; s.mode = .Rename; let k = kind_of(name); s.line = Line.of(name); if !k.is_empty() && !f.folder { s.line.at -= k.len() + 1 } }
+        'd' | DELETE => { let all = s.shelf.these(); if all.len() > 0 { s.sure = move all; s.under = .Library; s.mode = .Sure } }
+        'y' => { let all = s.shelf.these(); if all.len() > 0 { let t = ""; for p in all { if !t.is_empty() { t.push("\n") }; t.push(p) }; s.asks.push(.CopyText(t)) } }
+        'R' => if s.shelf.here() is .Some(f) { let p = f.path.clone(); s.asks.push(.Reveal(p)) }
+        'v' | 's' => { let all = s.shelf.these(); if all.len() == 2 { s.asks.push(.Open([all[0].clone()])); s.asks.push(.Beside(all[1].clone())) } else { s.say("m chooses two films to compare") } }
+        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
+        ESC => if !s.shelf.sift.is_empty() { s.shelf.sift = ""; s.shelf.arrange() } else if s.shelf.unpick() {} else if s.open { s.mode = .Watch }
+        _ => ()
+    }
+    s.clear()
+}
+
+fn Shelf.unpick(mut l: Shelf) -> bool { let any = false; for f in mut l.all { if f.picked { f.picked = false; any = true } }; any }
+
+fn Session.gathers_g(mut s: Session, k: Key) -> bool needs { std.sys.Fs } {
+    if s.wait is .G { s.wait = .None; if k.ch == 'g' { s.shelf.at = 0 }; s.clear(); return true }
+    if k.ch == 'g' && !k.ctrl { s.wait = .G; return true }
+    s.gathers(k)
+}
+
+pub fn Session.enter_film(mut s: Session) needs { std.sys.Fs } {
+    let p = ""
+    let folder = false
+    if s.shelf.here() is .Some(f) { p = f.path.clone(); folder = f.folder }
+    if p.is_empty() { return }
+    if folder { s.go_folder(p); return }
+    let all = s.shelf.these()
+    // Several that were picked are joined, in the order they stand.
+    if all.len() > 1 { let _ = s.shelf.unpick(); s.asks.push(.Open(all)) } else if s.open && p == s.facts.path { s.mode = .Watch } else { s.asks.push(.Open([p])) }
+}
+
+pub fn Session.go_folder(mut s: Session, dir: str) needs { std.sys.Fs } {
+    s.shelf.sift = ""
+    if s.shelf.look(dir) { s.shelf.at = 0; s.mode = .Library } else { s.warn("${std.path.file_name(dir) ?? dir} can’t be opened") }
+    s.rev += 1
+}
+
+fn Session.helping(mut s: Session, k: Key) {
+    match k.ch {
+        'j' | DOWN => s.help_at = std.num.min(s.help_at + 1, HELP.len() - 1)
+        'k' | UP => s.help_at -= std.num.min(s.help_at, 1)
+        _ => s.mode = s.under
+    }
+}

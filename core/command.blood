@@ -1,0 +1,783 @@
+/// The list behind `:`, the search behind `/`, and what every command does.
+namespace kuro
+
+/// Things to do, by name. What starts with `:` is a command, the rest are keys; a command with a gap at its end
+/// waits for more.
+pub struct Action { pub name: str, pub keys: str, pub does: str }
+
+pub const ACTIONS: [Action; 47] = [
+    Action { name: "Edit", keys: "v", does: "v" }
+    Action { name: "Colour", keys: "K", does: "K" }
+    Action { name: "Library", keys: "-", does: "-" }
+    Action { name: "Remove silences", keys: ":g/silence/d", does: ":g/silence/d" }
+    Action { name: "Export…", keys: ":w", does: ":w " }
+    Action { name: "Compare files…", keys: ":vs", does: ":vs " }
+    Action { name: "Search what is said", keys: "/", does: "/" }
+    Action { name: "Open a file", keys: "o", does: "o" }
+    Action { name: "Undo", keys: "u", does: ":undo" }
+    Action { name: "Redo", keys: "^R", does: ":redo" }
+    Action { name: "Take all changes back", keys: ":reset", does: ":reset" }
+    Action { name: "Turn right", keys: "r", does: "r" }
+    Action { name: "Mirror", keys: "f", does: "f" }
+    Action { name: "Crop…", keys: ":crop", does: ":crop " }
+    Action { name: "Filters", keys: "!", does: ":filter " }
+    Action { name: "Before and after", keys: "\\", does: "\\" }
+    Action { name: "Level the sound", keys: "=", does: ":level" }
+    Action { name: "Change the film’s speed…", keys: ":speed", does: ":speed " }
+    Action { name: "Speed…", keys: "gs", does: "gs" }
+    Action { name: "Go picture by picture", keys: "t", does: "t" }
+    Action { name: "Normal speed, and back", keys: "g=", does: "g=" }
+    Action { name: "Theme…", keys: "⌘T", does: ":theme" }
+    Action { name: "Watch faster", keys: ">", does: ">" }
+    Action { name: "Watch slower", keys: "<", does: "<" }
+    Action { name: "Make a GIF…", keys: ":gif", does: ":gif " }
+    Action { name: "Save only the sound…", keys: ":audio", does: ":audio " }
+    Action { name: "Make it fit a size…", keys: ":w <25M", does: ":w <" }
+    Action { name: "Save this picture", keys: "s", does: "s" }
+    Action { name: "Copy this picture", keys: ":copy", does: ":copy" }
+    Action { name: "Copy the words in this picture", keys: "yit", does: ":text" }
+    Action { name: "Subtitles", keys: "S", does: "S" }
+    Action { name: "Load subtitles…", keys: ":sub", does: ":sub " }
+    Action { name: "Burn the subtitles in…", keys: ":w burn", does: ":w burn " }
+    Action { name: "Save the subtitles", keys: ":subs", does: ":subs" }
+    Action { name: "Sound track", keys: "A", does: "A" }
+    Action { name: "Copy its colours and shape", keys: "gy", does: "gy" }
+    Action { name: "Paste colours and shape", keys: "gp", does: "gp" }
+    Action { name: "Facts about the file", keys: "i", does: "i" }
+    Action { name: "Full screen", keys: "F", does: "F" }
+    Action { name: "Nothing but the picture", keys: "⌘.", does: ":hush" }
+    Action { name: "Show it in the Finder", keys: "O", does: "O" }
+    Action { name: "Next film in the folder", keys: "J", does: "J" }
+    Action { name: "Another folder…", keys: ":cd", does: ":cd " }
+    Action { name: "Settings", keys: "⌘,", does: ":settings" }
+    Action { name: "Every key", keys: "?", does: ":help" }
+    Action { name: "The welcome", keys: ":welcome", does: ":welcome" }
+    Action { name: "Quit", keys: ":qa", does: ":qa" }
+]
+
+pub struct Hint { pub keys: str, pub does: str }
+
+/// A line without keys is a heading.
+pub const HELP: [Hint; 72] = [
+    Hint { keys: "", does: "Watch" }
+    Hint { keys: "Space", does: "Play, or rest" }
+    Hint { keys: "h  l", does: "Five seconds back, or on" }
+    Hint { keys: "H  L", does: "One picture back, or on" }
+    Hint { keys: "w  b", does: "The next scene, the one before" }
+    Hint { keys: ")  (", does: "The next line that is said, the one before" }
+    Hint { keys: "}  {", does: "Chapters" }
+    Hint { keys: "gg  G  50%", does: "The beginning, the end, halfway" }
+    Hint { keys: "j  k", does: "Softer, louder. Scrolling does it too" }
+    Hint { keys: "<  >", does: "Slower, faster. [ and ] in fine steps" }
+    Hint { keys: "gs  g=", does: "The dial, normal speed and back" }
+    Hint { keys: "ma  'a", does: "Remember a place, go back to it" }
+    Hint { keys: "/  n  N", does: "Search what is said, go through it" }
+    Hint { keys: "S  A", does: "Subtitles, sound tracks" }
+    Hint { keys: "zi  zo  zz", does: "Closer, further, all of it" }
+    Hint { keys: "s  yit", does: "Save this picture, copy the words in it" }
+    Hint { keys: "J  F  i", does: "Next film, full screen, facts" }
+    Hint { keys: "", does: "Speed" }
+    Hint { keys: "2.5  Enter", does: "Any speed from 0.05 to 100" }
+    Hint { keys: "h  l", does: "Fine steps. H and L are large ones" }
+    Hint { keys: "=  t", does: "Normal, and back to the last one" }
+    Hint { keys: "w", does: "Make the film itself this fast" }
+    Hint { keys: "", does: "Precise" }
+    Hint { keys: "t", does: "Start, and stop" }
+    Hint { keys: "h  l", does: "One step. H and L are ten" }
+    Hint { keys: "k  j", does: "Smaller steps, down to one picture, or larger" }
+    Hint { keys: ",  ;", does: "One picture, whatever the step" }
+    Hint { keys: "120G", does: "Picture 120. :+5f goes five on, :-0.2 back" }
+    Hint { keys: "i  o", does: "Where a stretch begins, and ends" }
+    Hint { keys: "d  y  c", does: "Cut it, copy it, make a file of it" }
+    Hint { keys: "", does: "Change" }
+    Hint { keys: "d w", does: "Cut to the next scene, or any other way" }
+    Hint { keys: "dd  dis", does: "Cut this scene" }
+    Hint { keys: "yic  p", does: "Copy a chapter, put it in elsewhere" }
+    Hint { keys: "c }", does: "Make a file of a stretch" }
+    Hint { keys: "\"ay  \"ap", does: "Keep it under a name" }
+    Hint { keys: "u  ^R  .", does: "Undo, redo, the same again" }
+    Hint { keys: "qa  q  @a", does: "Record keys, stop, play them" }
+    Hint { keys: "r  f", does: "Turn, mirror" }
+    Hint { keys: "=", does: "Level the sound" }
+    Hint { keys: "!", does: "Filters" }
+    Hint { keys: "\\", does: "Before and after, with a line to pull" }
+    Hint { keys: "gy  gp", does: "Carry colours and shape to another film" }
+    Hint { keys: "", does: "Edit" }
+    Hint { keys: "v", does: "Start, and stop" }
+    Hint { keys: "h  l", does: "Move the selection. H and L by one picture" }
+    Hint { keys: "w  b", does: "Make it longer, or shorter. W and B by one picture" }
+    Hint { keys: "s  )  (", does: "This scene, the next, the one before" }
+    Hint { keys: "j  k", does: "More of the film, or less" }
+    Hint { keys: "Enter  d", does: "Cut it out" }
+    Hint { keys: "t", does: "Keep only this" }
+    Hint { keys: "c", does: "Make a file of it" }
+    Hint { keys: "", does: "Colour" }
+    Hint { keys: "K", does: "Start, and stop" }
+    Hint { keys: "j  k", does: "The next slider" }
+    Hint { keys: "h  l", does: "Less, more. H and L by ten" }
+    Hint { keys: "0  U", does: "This one back, all of them" }
+    Hint { keys: "t", does: "The next filter" }
+    Hint { keys: "", does: "Library" }
+    Hint { keys: "Enter", does: "Play it, or join those chosen" }
+    Hint { keys: "m  a", does: "Choose it, choose all" }
+    Hint { keys: "/", does: "Search: a name, mkv, 4k, 2024, >10min, <500mb" }
+    Hint { keys: "O  -", does: "Sort, the folder above" }
+    Hint { keys: "r  d", does: "Rename, move to the bin" }
+    Hint { keys: "s", does: "Two that are chosen, side by side" }
+    Hint { keys: "", does: "Commands" }
+    Hint { keys: ":w a.mp4 <25M", does: "Export. Add 720p, 30fps, fast, burn or silent" }
+    Hint { keys: ":g/silence/d", does: "Take out every silence" }
+    Hint { keys: ":g/word/d", does: "Take out every line with a word. :v keeps only those" }
+    Hint { keys: ":argdo w .mp4", does: "Do it to all that are chosen" }
+    Hint { keys: ":1:30  :120f", does: "Go to a time, or a picture" }
+    Hint { keys: ":", does: "Everything there is to do" }
+]
+
+pub struct Verb { pub name: str, pub args: str, pub note: str }
+
+pub const VERBS: [Verb; 43] = [
+    Verb { name: "w", args: "[name] [<25M] [720p] [30fps] [fast] [burn] [silent]", note: "Export" }
+    Verb { name: "e", args: "file", note: "Open a film or a folder" }
+    Verb { name: "vs", args: "file", note: "Compare with another film" }
+    Verb { name: "only", args: "", note: "Stop comparing" }
+    Verb { name: "cd", args: "folder", note: "Another folder" }
+    Verb { name: "gif", args: "[name]", note: "Make a GIF" }
+    Verb { name: "audio", args: "[name]", note: "Save only the sound" }
+    Verb { name: "frame", args: "[name]", note: "Save this picture" }
+    Verb { name: "copy", args: "", note: "Copy this picture" }
+    Verb { name: "text", args: "", note: "Copy the words in this picture" }
+    Verb { name: "g", args: "/silence/d", note: "Take out what fits" }
+    Verb { name: "v", args: "/word/d", note: "Keep only what fits" }
+    Verb { name: "cut", args: "0:10 0:20", note: "Take out a stretch" }
+    Verb { name: "trim", args: "0:10 0:20", note: "Keep only a stretch" }
+    Verb { name: "crop", args: "16:9 | off", note: "Cut the picture to a shape" }
+    Verb { name: "rotate", args: "90", note: "Turn right" }
+    Verb { name: "flip", args: "", note: "Mirror" }
+    Verb { name: "speed", args: "1.5", note: "Make the film faster or slower" }
+    Verb { name: "pace", args: "2.5", note: "Watch it faster or slower" }
+    Verb { name: "theme", args: "[name]", note: "Colours for everything but the film" }
+    Verb { name: "precise", args: "", note: "Go picture by picture" }
+    Verb { name: "level", args: "", note: "Level the sound" }
+    Verb { name: "gain", args: "+3", note: "Louder or softer, in dB" }
+    Verb { name: "filter", args: "name", note: "Put a filter on" }
+    Verb { name: "exposure", args: "-100-100", note: "Brighter or darker" }
+    Verb { name: "contrast", args: "-100-100", note: "Harder or softer" }
+    Verb { name: "saturation", args: "-100-100", note: "More colour, or none" }
+    Verb { name: "warmth", args: "-100-100", note: "Toward amber, or blue" }
+    Verb { name: "sub", args: "file | off | +0.5", note: "Load, hide or move subtitles" }
+    Verb { name: "subs", args: "[name]", note: "Save the subtitles as they are now" }
+    Verb { name: "argdo", args: "w .mp4 720p", note: "Do it to every film that is chosen" }
+    Verb { name: "sort", args: "name | newest | size | length", note: "Put the library in order" }
+    Verb { name: "undo", args: "", note: "One step back" }
+    Verb { name: "redo", args: "", note: "One step on" }
+    Verb { name: "reset", args: "", note: "As it was filmed" }
+    Verb { name: "set", args: "name value", note: "A setting" }
+    Verb { name: "map", args: "key keys", note: "Give a key something else to do" }
+    Verb { name: "settings", args: "", note: "How Kuro behaves" }
+    Verb { name: "hush", args: "", note: "Nothing but the picture" }
+    Verb { name: "help", args: "", note: "Every key" }
+    Verb { name: "stop", args: "", note: "Stop what is being made" }
+    Verb { name: "q", args: "", note: "Close the film" }
+    Verb { name: "qa", args: "", note: "Quit" }
+]
+
+pub const ORDERS: [str; 4] = ["name", "newest", "size", "length"]
+const SHAPES: [str; 7] = ["16:9", "9:16", "1:1", "4:3", "4:5", "21:9", "off"]
+
+/// Opens the list, with something typed already.
+pub fn Session.ask_menu(mut s: Session, text: str) needs { std.sys.Fs } {
+    if !(s.mode is .Menu | .Search | .Help | .Sure | .Rename) { s.under = s.mode }
+    s.mode = .Menu
+    s.reach = 0
+    s.rack = .Actions
+    s.line = Line.of(text.clone())
+    s.past_at = s.past.len()
+    s.row = 0
+    s.typed_more()
+}
+
+pub fn Session.ask_rack(mut s: Session, r: Rack) needs { std.sys.Fs } {
+    s.ask_menu("")
+    s.rack = r
+    s.typed_more()
+    match r {
+        .Looks => s.row = s.edit.tone.look
+        .Themes => { s.theme_was = s.set.theme; s.row = s.set.theme }
+        .Orders => for i in 0..ORDERS.len() { if ORDERS[i] == s.shelf.order { s.row = i } }
+        _ => ()
+    }
+}
+
+pub fn Session.ask_search(mut s: Session) needs { std.sys.Fs } {
+    if !(s.mode is .Menu) { s.under = s.mode }
+    s.mode = .Search
+    s.line = Line {}
+    s.row = 0
+    s.typed_more()
+}
+
+fn on_off(b: bool) -> str { if b { "on" } else { "off" } }
+
+/// Something that can be set. With a heading it begins a new part of the list.
+pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
+pub const SETTINGS: [Setting; 12] = [
+    Setting { name: "Theme", note: "Colours for everything but the film", head: "Look" }
+    Setting { name: "Animations", note: "Things glide and fade" }
+    Setting { name: "Glow", note: "A film’s light on what is round it" }
+    Setting { name: "Calm", note: "No bars, nothing but the film" }
+    Setting { name: "Tiles", note: "In the library, side by side" }
+    Setting { name: "Go on where you left off", note: "", head: "Watching" }
+    Setting { name: "h and l go", note: "Back, and on" }
+    Setting { name: "Play again at the end", note: "" }
+    Setting { name: "Skip intros", note: "When chapters say where they are" }
+    Setting { name: "Subtitles", note: "Shown when there are any", head: "Words" }
+    Setting { name: "Size of subtitles", note: "" }
+    Setting { name: "Command line tool", note: "Type kuro to open films from there", head: "Terminal" }
+]
+
+/// How setting `i` stands: on or off, or in a word.
+pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
+    let q = s.set
+    match i {
+        0 => (.None, THEMES[q.theme].name.clone())
+        1 => (.Some(q.moves), "")
+        2 => (.Some(q.glows), "")
+        3 => (.Some(s.hush), "")
+        4 => (.None, "${q.tiles + 1}")
+        5 => (.Some(q.resume), "")
+        6 => (.None, "${tenth(q.step)} s")
+        7 => (.Some(q.loop_), "")
+        8 => (.Some(q.skip), "")
+        9 => (.Some(q.words), "")
+        10 => (.None, "${(q.words_size * 100.0).round().to_u64()}%")
+        _ => (.Some(s.linked), "")
+    }
+}
+
+fn Session.set_rows(s: Session) -> Vec<Row> { let out: Vec<Row> = []; for i in 0..SETTINGS.len() { let (on, word) = s.setting(i); out.push(Row { label: SETTINGS[i].name.clone(), note: if on is .Some(b) { on_off(b) } else { word }, at: i }) }; out }
+
+/// The themes that fit what was typed, by their names and the stories they are from.
+fn theme_rows(t: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let want = t.trim().lower()
+    for i in 0..THEMES.len() { let q = THEMES[i]; if want.is_empty() || q.name.lower().contains(want) || q.of.lower().contains(want) { out.push(Row { label: q.name.clone(), note: if q.of.is_empty() { "The one Kuro comes with" } else { q.of.clone() }, does: ":theme ${q.id}", at: i }) } }
+    out
+}
+
+/// The choice rests on row `i`. A theme is tried on at once.
+pub fn Session.rest_on(mut s: Session, i: u64) {
+    if i >= s.rows.len() { return }
+    s.row = i
+    if s.mode is .Menu && s.rack is .Themes { s.set.theme = s.rows[i].at }
+    s.rev += 1
+}
+
+/// Works out what to offer for what has been typed.
+pub fn Session.typed_more(mut s: Session) needs { std.sys.Fs } {
+    s.rev += 1
+    let t = s.line.text.clone()
+    if s.mode is .Search {
+        if s.under is .Library { s.shelf.sift = t; s.shelf.arrange(); return }
+        s.want = t.clone()
+        let all = s.cues_now()
+        let out: Vec<Row> = []
+        for i in find_cues(all, t) { if out.len() < 200 { out.push(Row { label: all[i].text.replace("\n", " "), note: clock(all[i].from), does: "${plain(all[i].from)}" }) } }
+        s.rows = move out
+        s.row = 0
+        return
+    }
+    if !(s.mode is .Menu) { return }
+    let out: Vec<Row> = match s.rack {
+        .Settings => s.set_rows()
+        .Themes => theme_rows(t)
+        .Orders => { let o: Vec<Row> = []; for w in ORDERS { o.push(Row { label: capital(w), does: ":sort $w" }) }; o }
+        .Looks => looks_rows("")
+        .Sounds => {
+            let o: Vec<Row> = []
+            for v in s.facts.sounds { o.push(Row { label: if v.name.is_empty() { "Sound ${o.len() + 1}" } else { v.name.clone() }, note: "${v.codec}${if v.channels > 2 { "  ${v.channels} channels" } else { "" }}", does: "sound ${v.index}" }) }
+            o
+        }
+        .Words => {
+            let o: Vec<Row> = [Row { label: "None", does: "words off" }]
+            for v in s.facts.words { o.push(Row { label: if v.name.is_empty() { "Subtitles ${o.len()}" } else { v.name.clone() }, note: v.codec.clone(), does: "words ${v.index}" }) }
+            o.push(Row { label: "From a file…", note: ":sub", does: ":sub " })
+            o
+        }
+        .Actions => s.offers(t)
+    }
+    if !(s.rack is .Actions | .Themes) && !t.is_empty() {
+        let kept: Vec<Row> = []
+        for r in out { if r.label.lower().contains(t.lower()) { kept.push(r.clone()) } }
+        out = move kept
+    }
+    s.rows = move out
+    if s.row >= s.rows.len() { s.row = 0 }
+    if s.rack is .Themes && !t.is_empty() { s.rest_on(0) }
+}
+
+fn capital(w: str) -> str { if w.is_empty() { "" } else { "${w[..1].upper()}${w[1..]}" } }
+
+fn looks_rows(rest: str) -> Vec<Row> {
+    let o: Vec<Row> = []
+    for l in LOOKS { if l.name.starts_with(rest) { o.push(Row { label: capital(l.name), note: l.note.clone(), does: ":filter ${l.name}" }) } }
+    o
+}
+
+fn Session.offers(s: Session, text: str) -> Vec<Row> needs { std.sys.Fs } {
+    let out: Vec<Row> = []
+    let t = if text.starts_with(":") { text[1..].clone() } else { text.clone() }
+    if t.trim().is_empty() {
+        for a in ACTIONS { out.push(Row { label: a.name.clone(), note: a.keys.clone(), does: a.does.clone() }) }
+        return out
+    }
+    let gap = t.find(" ") ?? t.len()
+    let verb = t[..gap].clone()
+    if gap < t.len() {
+        let rest = t[gap + 1..].clone()
+        match verb {
+            "filter" => return looks_rows(rest.lower())
+            "crop" => for w in SHAPES { if w.starts_with(rest) { out.push(Row { label: w.clone(), does: ":crop $w" }) } }
+            "sort" => for w in ORDERS { if w.starts_with(rest) { out.push(Row { label: w.clone(), does: ":sort $w" }) } }
+            "theme" | "colorscheme" => return theme_rows(rest)
+            "speed" | "pace" => for w in ["0.1", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2", "4", "8", "16", "50"] { if w.starts_with(rest) { out.push(Row { label: "$w×", does: ":$verb $w" }) } }
+            "e" | "vs" | "sub" | "cd" => return s.files_for(verb, rest)
+            "w" | "gif" | "audio" | "argdo" => {
+                if read_wish(if verb == "argdo" { "" } else { rest }) is .Err(e) { return [Row { label: e.clone() }] }
+                out.push(Row { label: s.promise(verb, rest), does: ":$t" })
+            }
+            _ => ()
+        }
+        for v in VERBS { if v.name == verb && out.len() == 0 { out.push(Row { label: v.note.clone(), note: v.args.clone(), does: ":$t" }) } }
+        return out
+    }
+    if s.where_is(t) is .Some(at) { out.push(Row { label: "Go to ${s.timecode(at)}", does: ":$t" }); return out }
+    if t.starts_with("g/") || t.starts_with("v/") { return [Row { label: s.sweep_says(t), does: ":$t" }] }
+    // What is said in words comes first, commands after it.
+    let names: Vec<str> = []
+    for a in ACTIONS { names.push(a.name.clone()) }
+    for v in VERBS { if v.name == t { out.push(Row { label: v.note.clone(), note: ":${v.name} ${v.args}", does: if v.args.is_empty() || v.args.starts_with("[") { ":${v.name}" } else { ":${v.name} " } }) } }
+    let m = fuzzy.Matcher.new(.Smart)
+    for r in m.rank_lines(t, names, 12, .Fuzzy) { let a = ACTIONS[r.index].clone(); out.push(Row { label: a.name.clone(), note: a.keys.clone(), does: a.does.clone() }) }
+    for v in VERBS { if v.name.starts_with(t) && v.name != t { out.push(Row { label: v.note.clone(), note: ":${v.name} ${v.args}", does: if v.args.is_empty() { ":${v.name}" } else { ":${v.name} " } }) } }
+    out
+}
+
+/// Says what a `:w` will do before it does it.
+fn Session.promise(s: Session, verb: str, rest: str) -> str {
+    if verb == "argdo" { let n = s.shelf.these().len(); return if n == 1 { "Do this to one film" } else { "Do this to $n films" } }
+    let .Ok(w) = read_wish(rest) else { return "" }
+    let len = if s.part is .Some((a, b)) { b - a } else { s.dur() }
+    let what = if s.part is .Some(_) { "The selection" } else { "All of it" }
+    let to = if w.to.is_empty() { "next to the film" } else { w.to.clone() }
+    let more = if w.limit > 0 { ", no more than ${weight(w.limit)}" } else { "" }
+    "$what, ${lasting(len / s.edit.speed)}  →  $to$more"
+}
+
+fn Session.expand(s: Session, p: str) -> str {
+    if p == "~" { return s.home.clone() }
+    if p.starts_with("~/") { return "${s.home}${p[1..]}" }
+    if p.starts_with("/") { return p.clone() }
+    let dir = if s.open { std.path.parent(s.facts.path) ?? "" } else { s.shelf.dir.clone() }
+    std.path.join(dir, p)
+}
+
+fn Session.files_for(s: Session, verb: str, rest: str) -> Vec<Row> needs { std.sys.Fs } {
+    let cut: u64 = 0
+    for i in 0..rest.len() { if rest.byte(i) == '/' { cut = i + 1 } }
+    let dir = rest[..cut].clone()
+    let stem = rest[cut..].lower()
+    let from = s.expand(if dir.is_empty() { "" } else { dir })
+    let found: Vec<std.sys.DirEntry> = std.sys.Fs.list(from) ?? []
+    found.sort_by { a, b => natural(a.name, b.name) }
+    let out: Vec<Row> = []
+    for f in found {
+        let folder = f.kind is .Dir
+        if f.name.starts_with(".") || out.len() >= 200 || !f.name.lower().contains(stem) { continue }
+        let k = kind_of(f.name)
+        if !folder && !(if verb == "sub" { k == "srt" || k == "vtt" || k == "ass" || k == "ssa" } else { verb != "cd" && is_film(f.name) }) { continue }
+        out.push(Row { label: if folder { "${f.name}/" } else { f.name.clone() }, does: ":$verb $dir${f.name}${if folder { "/" } else { "" }}" })
+    }
+    out
+}
+
+/// Keys while something is being typed.
+fn Session.in_line(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if k.ch == ESC || k.ctrl && k.ch == 'c' {
+        if s.mode is .Search && s.under is .Library { s.shelf.sift = ""; s.shelf.arrange() }
+        if s.mode is .Menu && s.rack is .Themes { s.set.theme = s.theme_was }
+        s.mode = s.under
+        s.part = .None
+        return
+    }
+    if k.ch == RUBOUT && s.line.text.is_empty() && !(s.mode is .Rename) && !(s.mode is .Menu && s.rack is .Themes) { s.mode = s.under; s.part = .None; return }
+    if s.mode is .Rename {
+        if k.ch == ENTER {
+            let to = s.line.text.trim()
+            s.mode = .Library
+            if s.shelf.here() is .Some(f) { if !to.is_empty() && !to.contains("/") && to != f.name { let from = f.path.clone(); let full = std.path.join(std.path.parent(from) ?? "/", to); s.asks.push(.Rename { from, to: full }) } }
+            return
+        }
+        let _ = s.line.key(k)
+        return
+    }
+    let down = k.ch == DOWN || k.ctrl && (k.ch == 'n' || k.ch == 'j')
+    let up = k.ch == UP || k.ctrl && (k.ch == 'p' || k.ch == 'k')
+    if s.mode is .Search && s.under is .Library {
+        if k.ch == ENTER { s.mode = .Library; s.shelf.at = 0; return }
+        if s.line.key(k) { s.typed_more() }
+        return
+    }
+    if s.mode is .Menu && s.rack is .Themes && (down || up || k.ch == LEFT || k.ch == RIGHT || k.ch == TAB || k.ch == BACK_TAB) {
+        let by = if down { s.cols.to_i64() } else if up { 0 - s.cols.to_i64() } else if k.ch == RIGHT || k.ch == TAB { 1 } else { -1 }
+        let to = s.row.to_i64() + by
+        if to >= 0 && to < s.rows.len().to_i64() { s.rest_on(to.to_u64()) }
+        return
+    }
+    if down || up {
+        if up && s.row == 0 && s.mode is .Menu && s.rack is .Actions && s.past_at > 0 { s.past_at -= 1; s.line = Line.of(s.past[s.past_at].clone()); s.typed_more(); return }
+        if s.rows.len() > 0 { s.row = if down { (s.row + 1) % s.rows.len() } else { (s.row + s.rows.len() - 1) % s.rows.len() } }
+        return
+    }
+    if s.rack is .Settings && s.mode is .Menu {
+        match k.ch {
+            'j' => { s.row = (s.row + 1) % s.rows.len(); return }
+            'k' => { s.row = (s.row + s.rows.len() - 1) % s.rows.len(); return }
+            'h' | LEFT => { s.turn_setting(-1); return }
+            'l' | RIGHT | ENTER | ' ' => { s.turn_setting(1); return }
+            'q' | ',' => { s.mode = s.under; return }
+            _ => return
+        }
+    }
+    if k.ch == TAB { s.complete(); return }
+    if k.ch == ENTER { s.take_row(); return }
+    if s.line.key(k) { s.row = 0; s.typed_more() }
+}
+
+/// Tab writes out what the row stands for.
+fn Session.complete(mut s: Session) needs { std.sys.Fs } {
+    if s.row >= s.rows.len() { return }
+    let d = s.rows[s.row].does.clone()
+    if d.starts_with(":") { s.line = Line.of(d[1..].clone()); s.row = 0; s.typed_more() }
+}
+
+/// Does what the row says.
+pub fn Session.take_row(mut s: Session) needs { std.sys.Fs } {
+    if s.mode is .Search {
+        let had = s.row < s.rows.len()
+        let at = if had { std.num.parse_f64(s.rows[s.row].does) ?? 0.0 } else { 0.0 }
+        s.mode = .Watch
+        if had { s.go(at, true) } else if s.cues.len() == 0 { s.say("This film has no subtitles to search. :sub loads some") } else { s.say("Nobody says that") }
+        return
+    }
+    let typed = s.line.text.clone()
+    let does = if s.row < s.rows.len() { s.rows[s.row].does.clone() } else { ":$typed" }
+    if does.is_empty() { return }
+    if s.rack is .Actions && !typed.trim().is_empty() { s.past.push(typed.clone()) }
+    if does.starts_with(":") && does.ends_with(" ") { s.rack = .Actions; s.line = Line.of(does[1..].clone()); s.row = 0; s.typed_more(); return }
+    if does == "/" { s.mode = s.under; s.ask_search(); return }
+    // A folder is gone into, not taken.
+    if does.starts_with(":e ") && does.ends_with("/") { s.line = Line.of(does[1..].clone()); s.row = 0; s.typed_more(); return }
+    s.mode = s.under
+    if does.starts_with("sound ") { let i = (std.num.parse_f64(does[6..]) ?? 0.0).to_i64(); s.voice = i; s.asks.push(.Voice(i)); return }
+    if does == "words off" { s.cues_on = false; s.say("No subtitles"); return }
+    if does.starts_with("words ") { s.cues_on = true; s.asks.push(.LoadWords(does[6..].clone())); return }
+    if does.starts_with(":") { s.run(does[1..]); s.part = .None; return }
+    if !s.open && does != "o" { s.say("Open a film first"); return }
+    if s.under is .Edit | .Colour { s.mode = .Watch }
+    s.replay(keys_of(does))
+}
+
+pub fn Session.turn_setting(mut s: Session, by: i64) {
+    let n = THEMES.len().to_i64()
+    match s.row {
+        0 => s.set.theme = ((s.set.theme.to_i64() + by + n) % n).to_u64()
+        1 => s.set.moves = !s.set.moves
+        2 => s.set.glows = !s.set.glows
+        3 => s.hush = !s.hush
+        4 => s.more_tiles(by)
+        5 => s.set.resume = !s.set.resume
+        6 => s.set.step = clampf(s.set.step + by.to_f64(), 1.0, 60.0)
+        7 => s.set.loop_ = !s.set.loop_
+        8 => s.set.skip = !s.set.skip
+        9 => { s.set.words = !s.set.words; s.cues_on = s.set.words }
+        10 => s.set.words_size = clampf(s.set.words_size + 0.1 * by.to_f64(), 0.5, 2.5)
+        11 => s.asks.push(.Link(!s.linked))
+        _ => ()
+    }
+    s.rows = s.set_rows()
+    s.rev += 1
+}
+
+/// How many tiles stand side by side: more are smaller.
+pub fn Session.more_tiles(mut s: Session, by: i64) { s.set.tiles = std.num.clamp(s.set.tiles.to_i64() + by, 1, 6).to_u64(); s.rev += 1 }
+
+/// `:g/word/d` and its like: what it would do, in words.
+fn Session.sweep_says(s: Session, t: str) -> str {
+    let p = t.split("/")
+    if p.len() < 2 || p[1].is_empty() { return "g/silence/d takes out silences, g/word/d every line with a word" }
+    if p[1] == "silence" { return "Take out every silence" }
+    let n = find_cues(s.cues_now(), p[1]).len()
+    if t.starts_with("v") { "Keep only the $n lines with “${p[1]}”" } else { "Take out the $n lines with “${p[1]}”" }
+}
+
+fn Session.sweep(mut s: Session, t: str) {
+    let p = t.split("/")
+    if p.len() < 3 || p[2] != "d" && p[2] != "y" { s.warn("Try :g/silence/d"); return }
+    let keep = t.starts_with("v")
+    if p[1] == "silence" {
+        if !s.holes_known { s.then = t.clone(); s.say("Listening for silences…"); s.asks.push(.FindSilence); return }
+        let was = s.dur()
+        let e = s.edit.clone()
+        e.clips = leave_out(e.clips, s.holes, 0.12)
+        let gone = was - long(e.clips)
+        if gone < 0.05 { s.say("There are no silences in it"); return }
+        let (f, at) = source_of(s.edit.clips, s.now)
+        let to = place_of(e.clips, f, at) ?? std.f64.min(s.now, long(e.clips))
+        s.change(move e, to)
+        s.say("${lasting(gone)} of silence gone  ·  u brings it back")
+        return
+    }
+    let all = s.cues_now()
+    let hits = find_cues(all, p[1])
+    if hits.len() == 0 { s.say(if all.len() == 0 { "This film has no subtitles to go by" } else { "Nobody says “${p[1]}”" }); return }
+    let e = s.edit.clone()
+    let kept: Vec<Clip> = []
+    for i in hits { for c in between(s.edit.clips, all[i].from, all[i].to) { kept.push(c) } }
+    if p[2] == "y" { s.regs.push(Reg { name: '"', clips: move kept, files: s.files.clone() }); s.say("Copied ${hits.len()} lines"); return }
+    if keep { e.clips = tidy(kept) } else { for j in 0..hits.len() { let q = all[hits[hits.len() - 1 - j]].clone(); e.clips = without(e.clips, q.from, q.to) } }
+    if e.clips.len() == 0 { s.warn("Nothing would be left"); return }
+    let was = s.dur()
+    s.change(move e, 0.0)
+    s.say("${lasting(was - s.dur())} gone  ·  u brings it back")
+}
+
+/// Two times, or nothing.
+fn Session.two_times(s: Session, rest: str) -> Option<(f64, f64)> {
+    let p = rest.trim().split(" ")
+    if p.len() != 2 { return .None }
+    let a = read_time(p[0]) ?? -1.0
+    let b = if p[1] == "end" { s.dur() } else { read_time(p[1]) ?? -1.0 }
+    if a < 0.0 || b <= a { .None } else { .Some((a, std.f64.min(b, s.dur()))) }
+}
+
+/// Where a new file goes when only part of its name was said.
+pub fn Session.out_path(s: Session, name: str, usual: str) -> str needs { std.sys.Fs } {
+    let dir = std.path.parent(s.facts.path) ?? "."
+    let base = std.path.file_name(s.facts.path) ?? "film"
+    let k = kind_of(base)
+    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+    let want = if name.is_empty() { "$dir/$stem$usual" } else if name.starts_with(".") { "$dir/$stem$name" } else { s.expand(name) }
+    free_name(want, { p => std.sys.Fs.exists(p) ?? false })
+}
+
+fn Session.make(mut s: Session, rest: str, usual: str) needs { std.sys.Fs } {
+    let part = s.part
+    s.part = .None
+    match read_wish(rest) {
+        .Err(e) => s.warn(e)
+        .Ok(w0) => {
+            let w = w0.clone()
+            let clips = if part is .Some((a, b)) { between(s.edit.clips, a, b) } else { s.edit.clips.clone() }
+            if w.to.is_empty() && usual.is_empty() && part is .None && w.limit == 0 && w.tall == 0 && w.fps == 0.0 && !w.burn && !w.fast && !w.silent && s.edit.is_plain(s.facts.dur) {
+                s.say("Nothing was changed yet.  :w name.mp4 makes another file of it")
+                return
+            }
+            let k = kind_of(s.facts.path)
+            let same = if k == "mov" || k == "mkv" { k } else { "mp4" }
+            w.to = s.out_path(w.to, if usual.is_empty() { if part is .Some(_) { " clip.$same" } else { " edited.$same" } } else { usual.clone() })
+            if w.burn && s.cues.len() == 0 { s.warn("There are no subtitles to burn in. S chooses some"); return }
+            if w.fast {
+                let e = s.edit.clone()
+                e.clips = clips.clone()
+                let why = cant_be_fast(e)
+                if !why.is_empty() { s.warn(why); return }
+            }
+            s.asks.push(.Make { wish: move w, clips: move clips })
+        }
+    }
+}
+
+/// Does a command.
+pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
+    s.rev += 1
+    let t = raw.trim()
+    if t.starts_with(":") { t = t[1..].clone() }
+    if t.is_empty() { return }
+    let gap = t.find(" ") ?? t.len()
+    let verb = t[..gap].clone()
+    let rest = if gap < t.len() { t[gap + 1..].trim() } else { "" }
+    // These need no film.
+    match verb {
+        "e" | "edit" | "open" => { if rest.is_empty() { s.asks.push(.Pick) } else { s.asks.push(.Open([s.expand(rest)])) }; return }
+        "cd" | "folder" => { s.go_folder(s.expand(rest)); return }
+        "sort" => { for w in ORDERS { if w == rest { s.shelf.order = w.clone(); s.shelf.arrange(); return } }; s.ask_rack(.Orders); return }
+        "argdo" => { let all = s.shelf.these(); if all.len() == 0 { s.warn("Choose some films in the library first") } else { s.asks.push(.Batch { paths: move all, does: rest }) }; return }
+        "set" => { s.set_one(rest); return }
+        "map" | "nmap" | "nnoremap" => { s.map_one(rest); return }
+        "settings" => { s.ask_rack(.Settings); return }
+        "theme" | "colorscheme" | "colo" => { if rest.is_empty() { s.ask_rack(.Themes) } else if theme_at(rest) is .Some(i) { s.set.theme = i } else { s.warn("There is no theme “$rest”") }; return }
+        "welcome" => { s.asks.push(.Play(false)); s.step_at = 0; s.mode = .Welcome; return }
+        "help" | "h" => { s.under = if s.mode is .Menu { s.under } else { s.mode }; s.mode = .Help; s.help_at = 0; return }
+        "hush" => { s.hush = !s.hush; return }
+        "full" => { s.asks.push(.Whole); return }
+        "stop" => { s.asks.push(.Stop); return }
+        "qa" | "quit" | "qa!" => { s.asks.push(.Quit); return }
+        "q" | "q!" => { s.asks.push(if s.open { .Close } else { .Quit }); return }
+        _ => ()
+    }
+    if !s.open { s.say("Open a film first"); return }
+    if s.where_is(t) is .Some(at) {
+        let op = s.reach
+        s.reach = 0
+        if op == 0 { s.go(at, true) } else { s.op = op; s.operate(std.f64.min(s.now, at), std.f64.max(s.now, at)); s.last = [] }
+        return
+    }
+    s.reach = 0
+    if t.starts_with("g/") || t.starts_with("v/") { s.sweep(t); return }
+    if t.starts_with("%") { t = t[1..].clone() }
+    let at = s.now
+    let e = s.edit.clone()
+    match verb {
+        "w" | "write" | "export" => s.make(rest, "")
+        "wq" | "x" => { s.make(rest, ""); s.asks.push(.Close) }
+        "gif" => s.make(rest, ".gif")
+        "audio" => s.make(rest, ".m4a")
+        "frame" => s.asks.push(.Frame(rest))
+        "copy" => s.asks.push(.CopyFrame)
+        "text" => s.asks.push(.ReadText)
+        "path" => s.asks.push(.CopyText(s.facts.path.clone()))
+        "vs" | "vsplit" => if rest.is_empty() { s.ask_menu("vs ") } else { s.beside = s.expand(rest); s.asks.push(.Beside(s.beside.clone())) }
+        "only" => { s.beside = ""; s.asks.push(.Beside("")) }
+        "undo" => s.step_back(false)
+        "redo" => s.step_back(true)
+        "reset" => { s.change(Edit { clips: [Clip { file: 0, from: 0.0, to: s.facts.dur }] }, 0.0); s.say("As it was filmed.  u brings your changes back") }
+        "cut" => if s.two_times(rest) is .Some((a, b)) { s.cut_out(a, b) } else { s.warn("Try :cut 0:10 0:20") }
+        "trim" => if s.two_times(rest) is .Some((a, b)) { e.clips = between(e.clips, a, b); s.change(move e, 0.0); s.say("${lasting(b - a)} left") } else { s.warn("Try :trim 0:10 0:20") }
+        "crop" => {
+            if rest == "off" || rest.is_empty() { e.crop = Area {}; s.change(move e, at); return }
+            let p = rest.split(":")
+            let a = if p.len() == 2 { std.num.parse_f64(p[0]) ?? 0.0 } else { 0.0 }
+            let b = if p.len() == 2 { std.num.parse_f64(p[1]) ?? 0.0 } else { 0.0 }
+            if a <= 0.0 || b <= 0.0 { s.warn("Try :crop 16:9"); return }
+            // The shape is meant as it is seen, so a film that lies on its side has it the other way round.
+            e.crop = if e.turn % 2 == 1 { shape(s.facts.w, s.facts.h, b, a) } else { shape(s.facts.w, s.facts.h, a, b) }
+            s.change(move e, at)
+        }
+        "rotate" => { let d = if rest.is_empty() || rest == "right" { 90.0 } else if rest == "left" { 270.0 } else { std.num.parse_f64(rest) ?? -1.0 }; let q = (d / 90.0).round().to_i64(); if d % 90.0 != 0.0 { s.warn("Films turn by quarters: 90, 180 or 270") } else { s.turn_by(((q % 4 + 4) % 4).to_u64()) } }
+        "flip" => { e.mirror = !e.mirror; s.change(move e, at) }
+        "pace" => { let v = std.num.parse_f64(rest.trim_matches("x")) ?? 0.0; if rest.is_empty() { s.open_dial() } else if v < SLOWEST || v > FASTEST { s.warn("Speeds go from 0.05 to 100") } else { s.set_pace(v); s.pace_said() } }
+        "precise" => { s.mode = .Watch; s.start_fine() }
+        "speed" => {
+            let v = std.num.parse_f64(rest.trim_matches("x")) ?? 0.0
+            if v < SLOWEST || v > FASTEST { s.warn("Speeds go from 0.05 to 100"); return }
+            e.speed = v
+            s.change(move e, at)
+            s.say(if v == 1.0 { "The film has its own speed" } else { "The film is ${hundredth(v)}× as fast, ${lasting(s.dur() / v)} long" })
+        }
+        "level" => { s.say("Measuring the sound…"); s.asks.push(.FindLoudness) }
+        "gain" => { let db = clampf(std.num.parse_f64(if rest.starts_with("+") { rest[1..].clone() } else { rest.clone() }) ?? 0.0, -24.0, 24.0); e.gain = 10.0f64.pow(db / 20.0); s.change(move e, at); s.say("${if db > 0.0 { "+" } else { "" }}${tenth(db)} dB") }
+        "filter" => if look_named(rest) is .Some(i) { e.tone.look = i; s.change(move e, at); s.note = "" } else { s.warn("There is no filter “$rest”") }
+        "exposure" | "contrast" | "saturation" | "warmth" => {
+            for i in 0..SLIDERS.len() { if SLIDERS[i].lower() == verb { e.tone.set(i, (std.num.parse_f64(if rest.starts_with("+") { rest[1..].clone() } else { rest.clone() }) ?? 0.0).to_i64()) } }
+            s.change(move e, at)
+        }
+        "sub" => {
+            if rest == "off" { s.cues_on = false; return }
+            if rest == "on" || rest.is_empty() { s.cues_on = true; if rest.is_empty() { s.ask_rack(.Words) }; return }
+            if rest.starts_with("+") || rest.starts_with("-") {
+                e.shift += std.num.parse_f64(if rest.starts_with("+") { rest[1..].clone() } else { rest.clone() }) ?? 0.0
+                s.change(move e, at)
+                s.say("Subtitles moved by ${tenth(s.edit.shift)} s")
+                return
+            }
+            s.cues_on = true
+            s.asks.push(.LoadWords(s.expand(rest)))
+        }
+        "subs" => {
+            let all = s.cues_now()
+            if all.len() == 0 { s.warn("There are no subtitles to save"); return }
+            let to = s.out_path(rest, " edited.srt")
+            let ok = try { std.sys.Fs.write_atomic(to, write_cues(all))?; true } catch { _ => false }
+            if ok { s.say("Saved ${std.path.file_name(to) ?? to}") } else { s.warn("${std.path.file_name(to) ?? to} couldn’t be written") }
+        }
+        _ => s.warn("There is no :$verb")
+    }
+}
+
+fn Session.set_one(mut s: Session, rest: str) {
+    let gap = rest.replace("=", " ")
+    let p = gap.trim().split(" ")
+    let name = p[0].clone()
+    let v = if p.len() > 1 { p[p.len() - 1].clone() } else { "on" }
+    let on = v == "on" || v == "true" || v == "1"
+    let n = std.num.parse_f64(v) ?? 0.0
+    match name {
+        "resume" => s.set.resume = on
+        "noresume" => s.set.resume = false
+        "subtitles" => { s.set.words = on; s.cues_on = on }
+        "size" => s.set.words_size = clampf(n / 100.0, 0.5, 2.5)
+        "step" => s.set.step = clampf(n, 0.1, 600.0)
+        "skipintro" => s.set.skip = on
+        "loop" => s.set.loop_ = on
+        "theme" => if theme_at(v) is .Some(i) { s.set.theme = i } else { s.warn("There is no theme “$v”") }
+        "moves" | "animations" => s.set.moves = on
+        "glow" => s.set.glows = on
+        "calm" => s.hush = on
+        "tiles" => s.set.tiles = std.num.clamp(n.to_i64() - 1, 1, 6).to_u64()
+        "welcomed" => s.welcomed = on
+        "volume" => { s.volume = clampf(n / 100.0, 0.0, 1.0); s.asks.push(.Loud) }
+        _ => s.warn("There is no setting “$name”")
+    }
+}
+
+fn Session.map_one(mut s: Session, rest: str) {
+    let gap = rest.find(" ") ?? rest.len()
+    if gap == 0 || gap == rest.len() { s.warn("Try :map X dd"); return }
+    let k = keys_of(rest[..gap])
+    if k.len() != 1 { s.warn("Only single keys can be mapped"); return }
+    let next: Vec<(u32, str)> = []
+    for m in s.maps { if m.0 != k[0].ch { next.push(m.clone()) } }
+    next.push((k[0].ch, rest[gap + 1..].trim()))
+    s.maps = move next
+}
+
+/// Reads ~/.config/kuro/kurorc: one command a line, and `"` begins a remark.
+pub fn Session.read_rc(mut s: Session, config: str) needs { std.sys.Fs } {
+    let base = if config.is_empty() { "${s.home}/.config" } else { config.clone() }
+    let text: str = std.text.from_utf8_lossy(std.sys.Fs.read("$base/kuro/kurorc") ?? [])
+    for l in text.split("\n") {
+        let t = l.trim()
+        if !t.is_empty() && !t.starts_with("\"") { s.run(t) }
+    }
+}
+
+pub fn Session.next_found(mut s: Session, on: bool) {
+    let all = s.cues_now()
+    let hits = find_cues(all, s.want)
+    if hits.len() == 0 { s.say(if s.want.is_empty() { "/ searches what is said" } else { "Nobody says “${s.want}”" }); return }
+    let to: f64 = -1.0
+    if on { for i in hits { if all[i].from > s.now + 0.05 && to < 0.0 { to = all[i].from } }; if to < 0.0 { to = all[hits[0]].from } }
+    else { for i in hits { if all[i].from < s.now - 0.6 { to = all[i].from } }; if to < 0.0 { to = all[hits[hits.len() - 1]].from } }
+    s.go(to, true)
+}
+
+/// The settings, and the folder that was open last, for the next time.
+pub fn Session.write_state(s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let q = s.set
+    let _ = (try std.sys.Fs.make_dir_all(s.store)).ok()
+    let text = "folder ${s.shelf.dir}\nsort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset tiles ${q.tiles + 1}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
+    let _ = (try std.sys.Fs.write_atomic("${s.store}/state", text)).ok()
+}
+
+pub fn Session.read_state(mut s: Session) needs { std.sys.Fs } {
+    if s.store.is_empty() { return }
+    let text: str = std.text.from_utf8_lossy(std.sys.Fs.read("${s.store}/state") ?? [])
+    for l in text.split("\n") {
+        if l.starts_with("folder ") { let d = l[7..].clone(); if !d.is_empty() { let _ = s.shelf.look(d) } }
+        else if l.starts_with("sort ") { s.shelf.order = l[5..].clone(); s.shelf.arrange() }
+        else if l.starts_with("set ") { s.set_one(l[4..]) }
+    }
+    s.asks.clear()
+    s.note = ""
+}

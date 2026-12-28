@@ -1,0 +1,165 @@
+/// Where films are seen: behind everything the window draws itself. All of this happens on the window's own thread.
+namespace reel
+
+/// The ground of the window, the light on it, and the places for films. Over them lie sheets of frosted glass, for
+/// what the window draws over a film.
+pub struct Ground { view: u64 = 0, base: u64 = 0, glow: u64 = 0, lift: u64 = 0, glass: Vec<u64> = [], panes: Vec<Pane> = [], pub screens: Vec<Screen> = [] }
+
+/// A sheet of glass, from the top left of the window. At 0 it isn't there.
+@derive(Copy, Eq)
+pub struct Pane { pub x: f64 = 0.0, pub y: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0, pub see: f64 = 0.0, pub corner: f64 = 0.0 }
+
+pub const PANES: u64 = 4
+
+pub fn new_screen() -> Screen needs { Mac } {
+    let clip = Mac.ask(Mac.kind(c"CALayer"), Mac.name(c"new"))
+    let _ = Mac.one(clip, Mac.name(c"setMasksToBounds:"), 1)
+    let layer = Mac.ask(Mac.kind(c"AVSampleBufferDisplayLayer"), Mac.name(c"new"))
+    give(layer, "videoGravity", theirs("AVLayerVideoGravityResize"))
+    let _ = Mac.one(layer, Mac.name(c"setWantsExtendedDynamicRangeContent:"), 1)
+    let _ = Mac.one(clip, Mac.name(c"addSublayer:"), layer)
+    Screen { layer, clip }
+}
+
+fn put_colour(o: u64, set: std.ffi.CStr, c: u32) needs { Mac } {
+    let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
+    let part: [f64; 4] = [((c >> 16) & 255).to_f64() / 255.0, ((c >> 8) & 255).to_f64() / 255.0, (c & 255).to_f64() / 255.0, 1.0]
+    let t = Mac.tint(sp, part)
+    let _ = Mac.one(o, Mac.name(set), t)
+    if t != 0 { Mac.drop(t) }
+    if sp != 0 { Mac.drop(sp) }
+}
+
+/// Puts `n` places for films between the window's ground and what it draws.
+pub fn Ground.lay(n: u64) -> Option<Ground> needs { Mac } {
+    let pool = Mac.hold()
+    let app = Mac.ask(Mac.kind(c"NSApplication"), Mac.name(c"sharedApplication"))
+    let all = Mac.ask(app, Mac.name(c"windows"))
+    if Mac.ask(all, Mac.name(c"count")) == 0 { Mac.free(pool); return .None }
+    let root = Mac.ask(Mac.one(all, Mac.name(c"objectAtIndex:"), 0), Mac.name(c"contentView"))
+    let front = Mac.ask(Mac.ask(root, Mac.name(c"subviews")), Mac.name(c"lastObject"))
+    let view = Mac.ask(Mac.kind(c"NSView"), Mac.name(c"new"))
+    let _ = Mac.one(view, Mac.name(c"setWantsLayer:"), 1)
+    let _ = Mac.one(view, Mac.name(c"setAutoresizingMask:"), 18)
+    give(view, "frame", Mac.one(root, Mac.name(c"valueForKey:"), theirs("bounds")))
+    // -1 is below: under the window's own drawing, over its plain ground.
+    let _ = Mac.three(root, Mac.name(c"addSubview:positioned:relativeTo:"), view, 0xffff_ffff_ffff_ffff, front)
+    let base = Mac.ask(view, Mac.name(c"layer"))
+    put_colour(base, c"setBackgroundColor:", 0)
+    let glow = Mac.ask(Mac.kind(c"CALayer"), Mac.name(c"new"))
+    let _ = Mac.one(base, Mac.name(c"addSublayer:"), glow)
+    let lift = Mac.ask(Mac.kind(c"CALayer"), Mac.name(c"new"))
+    put_colour(lift, c"setBackgroundColor:", 0)
+    put_colour(lift, c"setShadowColor:", 0)
+    give(lift, "shadowRadius", number(26.0))
+    give(lift, "cornerRadius", number(8.0))
+    let _ = Mac.one(base, Mac.name(c"addSublayer:"), lift)
+    let g = Ground { view, base, glow, lift }
+    for _ in 0..n {
+        let s = new_screen()
+        let _ = Mac.one(base, Mac.name(c"addSublayer:"), s.clip)
+        g.screens.push(s)
+    }
+    for _ in 0..PANES {
+        let v = Mac.ask(Mac.kind(c"NSVisualEffectView"), Mac.name(c"new"))
+        // Of what lies under it in this window, in use even when another program is; and the dark glass of a panel.
+        let _ = Mac.one(v, Mac.name(c"setBlendingMode:"), 1)
+        let _ = Mac.one(v, Mac.name(c"setState:"), 1)
+        let _ = Mac.one(v, Mac.name(c"setMaterial:"), 13)
+        let _ = Mac.one(v, Mac.name(c"setWantsLayer:"), 1)
+        let _ = Mac.one(v, Mac.name(c"setHidden:"), 1)
+        let _ = Mac.three(root, Mac.name(c"addSubview:positioned:relativeTo:"), v, 0xffff_ffff_ffff_ffff, front)
+        g.glass.push(v)
+        g.panes.push(Pane {})
+    }
+    Mac.free(pool)
+    .Some(move g)
+}
+
+pub fn Ground.paint(g: Ground, c: u32) needs { Mac } { let pool = Mac.hold(); quietly(); put_colour(g.base, c"setBackgroundColor:", c); put_colour(g.lift, c"setBackgroundColor:", c); done(); Mac.free(pool) }
+
+/// The light on the ground: a small picture that is spread over `at`.
+pub fn Ground.shine(g: Ground, i: image.Image) needs { Mac } {
+    let pool = Mac.hold()
+    let px = i.pixels.clone()
+    let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
+    let ctx = Mac.canvas(mut px, i.w.to_u64(), i.h.to_u64(), 8, i.w.to_u64() * 4, sp, 5)
+    if ctx != 0 {
+        let img = Mac.shot(ctx)
+        quietly()
+        let _ = Mac.one(g.glow, Mac.name(c"setContents:"), img)
+        done()
+        if img != 0 { Mac.unhold(img) }
+        Mac.drop(ctx)
+    }
+    if sp != 0 { Mac.drop(sp) }
+    Mac.free(pool)
+}
+
+pub fn Ground.shine_at(g: Ground, p: Pane, tall: f64) needs { Mac } {
+    let pool = Mac.hold()
+    quietly()
+    give(g.glow, "frame", rect(p.x, tall - p.y - p.h, p.w, p.h))
+    give(g.glow, "opacity", number(p.see))
+    done()
+    Mac.free(pool)
+}
+
+/// Puts glass `i` where it goes, as clear as it says.
+pub fn Ground.pane(mut g: Ground, i: u64, p: Pane, tall: f64) needs { Mac } {
+    if i >= g.glass.len() || g.panes[i] == p { return }
+    let was = g.panes[i]
+    g.panes[i] = p
+    let pool = Mac.hold()
+    quietly()
+    let v = g.glass[i]
+    if (was.see > 0.0) != (p.see > 0.0) { let _ = Mac.one(v, Mac.name(c"setHidden:"), if p.see > 0.0 { 0 } else { 1 }) }
+    if p.see > 0.0 {
+        give(v, "frame", rect(p.x, tall - p.y - p.h, p.w, p.h))
+        give(v, "alphaValue", number(p.see))
+        let l = Mac.ask(v, Mac.name(c"layer"))
+        if p.corner != was.corner { give(l, "cornerRadius", number(p.corner)); let _ = Mac.one(l, Mac.name(c"setMasksToBounds:"), if p.corner > 0.0 { 1 } else { 0 }) }
+    }
+    done()
+    Mac.free(pool)
+}
+
+/// What changes until `done` does so at once, and not over a quarter of a second as layers like to.
+fn quietly() needs { Mac } { let t = Mac.kind(c"CATransaction"); let _ = Mac.ask(t, Mac.name(c"begin")); let _ = Mac.one(t, Mac.name(c"setDisableActions:"), 1) }
+fn done() needs { Mac } { let _ = Mac.ask(Mac.kind(c"CATransaction"), Mac.name(c"commit")) }
+
+/// Where a film is seen. `room` is what shows of it in the window, from the top left; `whole` is all of the film,
+/// from the top left of `room`. It may be turned right by quarters, and be mirrored.
+@derive(Copy, Eq)
+pub struct Place {
+    pub x: f64 = 0.0, pub y: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0
+    pub wx: f64 = 0.0, pub wy: f64 = 0.0, pub ww: f64 = 0.0, pub wh: f64 = 0.0
+    pub turn: u64 = 0, pub mirror: bool = false, pub seen: bool = true
+    /// How round its corners are, and how much of a shadow it throws.
+    pub corner: f64 = 0.0, pub lift: f64 = 0.0
+}
+
+/// Moves film `i` to its place, in a window `tall` points high.
+pub fn Ground.place(g: Ground, i: u64, p: Place, tall: f64) needs { Mac } {
+    let pool = Mac.hold()
+    let s = g.screens[i]
+    quietly()
+    let _ = Mac.one(s.clip, Mac.name(c"setHidden:"), if p.seen { 0 } else { 1 })
+    if i == 0 { let _ = Mac.one(g.lift, Mac.name(c"setHidden:"), if p.seen && p.lift > 0.0 && p.w > 4.0 && p.h > 4.0 { 0 } else { 1 }) }
+    if p.seen {
+        give(s.clip, "frame", rect(p.x, tall - p.y - p.h, p.w, p.h))
+        give(s.clip, "cornerRadius", number(p.corner))
+        if i == 0 && p.lift > 0.0 && p.w > 4.0 && p.h > 4.0 {
+            // A little smaller than the film, so that nothing of it shows but its shadow.
+            give(g.lift, "frame", rect(p.x + 1.0, tall - p.y - p.h - 9.0, p.w - 2.0, p.h - 2.0))
+            give(g.lift, "shadowOpacity", number(p.lift))
+        }
+        let on_side = p.turn % 2 == 1
+        give(s.layer, "bounds", rect(0.0, 0.0, if on_side { p.wh } else { p.ww }, if on_side { p.ww } else { p.wh }))
+        give(s.layer, "position", spot(p.wx + p.ww / 2.0, p.h - p.wy - p.wh / 2.0))
+        give(s.layer, "transform.scale.x", number(if p.mirror { -1.0 } else { 1.0 }))
+        give(s.layer, "transform.rotation.z", number(0.0 - p.turn.to_f64() * 1.5707963267948966))
+    }
+    done()
+    Mac.free(pool)
+}

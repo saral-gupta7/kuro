@@ -1,0 +1,2 @@
+namespace reel
+pub fn nothing() -> u64 { 0 }

@@ -1,0 +1,539 @@
+/// Plays films. One thread of its own reads, decodes and hands on; the Mac keeps picture and sound together.
+namespace reel
+
+/// A part of a film that is to be seen. Parts follow each other without a gap, from as many files as it takes.
+@derive(Copy, Eq)
+pub struct Piece { pub file: u64 = 0, pub from: f64 = 0.0, pub to: f64 = 0.0 }
+
+/// What the window tells the player. Times are those of the film as it is cut.
+pub enum Order {
+    Load { files: Vec<str>, pieces: Vec<Piece>, at: f64, play: bool }
+    /// The same films, cut another way.
+    Cut { pieces: Vec<Piece>, at: f64 }
+    Play
+    Pause
+    /// `exact` is the very picture; otherwise the nearest that is quickly had, for a hand that is still moving.
+    Seek { at: f64, exact: bool }
+    Step(i64)
+    Speed(f64)
+    /// How loud, from 0 to 1, and how much louder than the file has it.
+    Loud { volume: f64, gain: f64 }
+    Voice(i32)
+    Wear(Dress)
+    /// Whether anybody wants to know what light the pictures throw.
+    Glow(bool)
+    Close
+    Quit
+}
+
+/// What the player says about itself.
+@derive(Copy)
+pub struct Now {
+    pub at: f64 = 0.0, pub dur: f64 = 0.0, pub playing: bool = false, pub ended: bool = false
+    /// Still looking for the picture that was asked for.
+    pub busy: bool = false
+    pub failed: bool = false
+    pub on_chip: bool = false
+    /// Where the picture on the screen is from.
+    pub seen: f64 = 0.0
+    /// How many pictures were handed on, and how many came too late to be seen.
+    pub shown: u64 = 0, pub late: u64 = 0
+    /// How many orders were done. Whoever gave one knows by this that `at` speaks of it.
+    pub done: u64 = 0
+    /// The light of the picture, 6 places by 3, red green and blue; and how often it was looked at.
+    pub light: [f32; 54] = [0.0; 54], pub lights: u64 = 0
+}
+
+/// Where the pictures go: made with the window, on its thread.
+@derive(Copy)
+pub struct Screen { pub layer: u64 = 0, pub clip: u64 = 0 }
+
+struct Engine {
+    pic: u64
+    ear: u64
+    sync: u64
+    tick: u64
+    files: Vec<str> = []
+    pieces: Vec<Piece> = []
+    outs: Vec<f64> = []
+    dur: f64 = 0.0
+    /// The film that is open, if one is.
+    film: Vec<Film> = []
+    film_of: u64 = 0
+    piece: u64 = 0
+    /// Nothing before this is shown or heard: the place that was asked for, in the film as it is cut.
+    skip: f64 = 0.0
+    loose: bool = false
+    play: bool = false
+    going: bool = false
+    speed: f64 = 1.0
+    gain: f64 = 1.0
+    voice: i32 = -1
+    vend: bool = false
+    aend: bool = false
+    /// How far pictures and sound have been handed on.
+    vto: f64 = 0.0
+    ato: f64 = 0.0
+    sent: Vec<f64> = []
+    long: f64 = 0.04
+    shape: u64 = 0
+    ear_shape: u64 = 0
+    ear_rate: u64 = 0
+    /// The picture on the screen, as the film has it: to dress it again, or to show it when nothing better came.
+    last: u64 = 0
+    last_at: f64 = 0.0
+    spare: u64 = 0
+    tailor: Tailor = Tailor {}
+    deep: bool = false
+    /// The pictures that wait have the wrong colours, and have to be made again before the film goes on.
+    stale: bool = false
+    now: Now = Now {}
+    /// Too fast to hear anything, and how many pictures are left out: 0 none, 1 those nothing else needs, 2 all but the whole ones.
+    deaf: bool = false
+    skim: u64 = 0
+    /// Where the last leap over what couldn't be shown in time went to.
+    leapt: f64 = 0.0
+    glows: bool = false
+    lit: u64 = 0
+}
+
+fn Engine.open(s: Screen) -> Engine needs { Av, Mac } {
+    let sync = Mac.ask(Mac.kind(c"AVSampleBufferRenderSynchronizer"), Mac.name(c"new"))
+    let ear = Mac.ask(Mac.kind(c"AVSampleBufferAudioRenderer"), Mac.name(c"new"))
+    let pic = Mac.ask(s.layer, Mac.name(c"sampleBufferRenderer"))
+    give(ear, "audioTimePitchAlgorithm", theirs("TimeDomain"))
+    let _ = Mac.one(sync, Mac.name(c"setDelaysRateChangeUntilHasSufficientMediaData:"), 0)
+    let _ = Mac.one(sync, Mac.name(c"addRenderer:"), pic)
+    let _ = Mac.one(sync, Mac.name(c"addRenderer:"), ear)
+    Engine { pic, ear, sync, tick: Mac.ask(sync, Mac.name(c"timebase")) }
+}
+
+fn Engine.at(e: Engine) -> f64 needs { Av, Mac } { Mac.when(e.tick).secs() }
+
+fn Engine.pace(mut e: Engine, rate: f64, at: Moment) needs { Av, Mac } {
+    Mac.go(Thing { raw: e.sync }, rate.to_f32(), move at)
+    e.going = rate > 0.0
+}
+
+fn Engine.drop_film(mut e: Engine) needs { Av, Mac } {
+    if e.film.len() > 0 { e.film[0].drain_pool(); e.film[0].shut(); e.film = [] }
+}
+
+fn Engine.drop_stills(mut e: Engine) needs { Av, Mac } {
+    if e.last != 0 { Mac.drop(e.last); e.last = 0 }
+    if e.spare != 0 { Mac.drop(e.spare); e.spare = 0 }
+}
+
+/// Has the right film open for piece `i`. Which sound is heard stays the same as long as the file does.
+fn Engine.ready_film(mut e: Engine, i: u64) -> bool needs { Av, Mac } {
+    let of = e.pieces[i].file
+    if e.film.len() > 0 && e.film_of == of { return true }
+    e.drop_film()
+    if of >= e.files.len() { return false }
+    let got = Film.open(e.files[of], true, true, 6)
+    let .Some(f) = move got else { return false }
+    if e.voice >= 0 { for t in f.about.sounds { if t.index == e.voice && t.index != f.audio { f.open_sound(t.index); f.spare(); break } } }
+    e.deep = f.about.bits > 8
+    if f.about.fps > 0.0 { e.long = 1.0 / f.about.fps }
+    e.deaf = e.speed > 8.0 && f.has_pictures()
+    e.skim = skim_for(f.about, e.speed)
+    f.deaf = e.deaf
+    f.apart = e.speed / 30.0
+    f.leave_out(e.skim)
+    e.film.push(move f)
+    e.film_of = of
+    true
+}
+
+/// Parts of one file that follow each other are one part. A part of no length is none.
+fn joined(all: Vec<Piece>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for p in all {
+        if p.to - p.from < 0.0005 { continue }
+        let n = out.len()
+        if n > 0 && out[n - 1].file == p.file && (out[n - 1].to - p.from).abs() < 0.0005 { out[n - 1].to = p.to } else { out.push(p) }
+    }
+    out
+}
+
+fn Engine.lay(mut e: Engine, pieces: Vec<Piece>) {
+    e.pieces = joined(pieces)
+    e.outs = []
+    let at = 0.0
+    for p in e.pieces { e.outs.push(at); at += p.to - p.from }
+    e.dur = at
+}
+
+/// Starts from `t` in the film as it is cut.
+fn Engine.seek(mut e: Engine, t: f64, exact: bool) needs { Av, Mac } {
+    if e.pieces.len() == 0 { return }
+    let at = std.f64.max(std.f64.min(t, e.dur - e.long * 0.6), 0.0)
+    e.pace(0.0, moment(at))
+    let _ = Mac.ask(e.pic, Mac.name(c"flush"))
+    let _ = Mac.ask(e.ear, Mac.name(c"flush"))
+    e.sent = []
+    e.stale = false
+    e.skip = at
+    e.loose = !exact
+    e.vto = at
+    e.ato = at
+    e.now.ended = false
+    e.now.busy = true
+    e.leapt = at
+    if e.film.len() > 0 { let k = skim_for(e.film[0].about, e.speed); if k != e.skim { e.skim = k; e.film[0].leave_out(k) } }
+    if e.spare != 0 { Mac.drop(e.spare); e.spare = 0 }
+    let i: u64 = 0
+    while i + 1 < e.pieces.len() && at >= e.outs[i + 1] { i += 1 }
+    e.enter(i, e.pieces[i].from + at - e.outs[i])
+}
+
+/// Goes on with piece `i`, from `src` in its file.
+fn Engine.enter(mut e: Engine, i: u64, src: f64) needs { Av, Mac } {
+    e.piece = i
+    if !e.ready_film(i) { e.now.failed = true; e.vend = true; e.aend = true; return }
+    e.vend = !e.film[0].has_pictures()
+    e.aend = e.deaf || !e.film[0].has_sound()
+    e.now.failed = e.vend && e.aend
+    e.film[0].go(src)
+}
+
+/// Hands one picture on, to be seen at `t`. Without `t` the one on the screen is only drawn anew.
+fn Engine.show(mut e: Engine, pix: u64, t: f64, at_once: bool) needs { Av, Mac } {
+    let worn: u64 = if e.tailor.on() { e.tailor.fit(pix, e.deep) } else { 0 }
+    let p = if worn != 0 { worn } else { pix }
+    if e.glows { let t0 = std.perf.now_ns(); if at_once || t0 > e.lit + 200_000_000 { e.lit = t0; if light_of(p, mut e.now.light) { e.now.lights += 1 } } }
+    let out: [u64; 1] = [0]
+    if e.shape == 0 || Mac.fits(e.shape, p) == 0 {
+        if e.shape != 0 { Mac.drop(e.shape) }
+        e.shape = 0
+        if Mac.shape(0, p, mut out) == 0 { e.shape = out[0] }
+    }
+    out = [0]
+    let timing: [Moment; 3] = [moment(e.long), moment(t), never()]
+    if e.shape != 0 && Mac.seen(0, p, e.shape, timing, mut out) == 0 && out[0] != 0 {
+        if at_once {
+            let marks = Mac.marks(out[0], 1)
+            if marks != 0 { put(Mac.one(marks, Mac.name(c"objectAtIndex:"), 0), "DisplayImmediately", whole(1)) }
+        }
+        let _ = Mac.one(e.pic, Mac.name(c"enqueueSampleBuffer:"), out[0])
+        Mac.drop(out[0])
+        e.now.shown += 1
+    }
+    if worn != 0 { Mac.drop(worn) }
+}
+
+/// Remembers a picture as the one that is on the screen while the film rests.
+fn Engine.hold(mut e: Engine, pix: u64, t: f64) needs { Av, Mac } {
+    if e.last != 0 { Mac.drop(e.last) }
+    e.last = Mac.keep(pix)
+    e.last_at = t
+}
+
+/// Decodes one picture and hands it on, unless it comes before what was asked for.
+fn Engine.picture(mut e: Engine) needs { Av, Mac } {
+    let p = e.pieces[e.piece]
+    let out = e.outs[e.piece]
+    if !e.film[0].next_picture() {
+        e.vend = true
+        // Asked for a place after the last picture: that one is the best there is.
+        if e.sent.len() == 0 && e.spare != 0 { e.first(e.spare, e.skip); Mac.drop(e.spare); e.spare = 0 }
+        return
+    }
+    let (at, long) = e.film[0].picture_at()
+    let t = out + at - p.from
+    e.long = long
+    // After a leap the same picture can come once more.
+    if e.skim == 2 && e.sent.len() > 0 && t <= e.sent[e.sent.len() - 1] { Av.frame_clear(e.film[0].frame); return }
+    if at >= p.to - 0.0005 {
+        e.vend = true
+        if e.sent.len() == 0 && e.spare != 0 { e.first(e.spare, e.skip); Mac.drop(e.spare); e.spare = 0 }
+        return
+    }
+    let early = !e.loose && (at + long <= p.from + 0.0005 || t + long <= e.skip + 0.0005)
+    if early && !(at + long * 3.0 >= p.to) && at + 1.0 < p.from + std.f64.max(e.skip - out, 0.0) { Av.frame_clear(e.film[0].frame); return }
+    // More than the screen can show are not worth handing on.
+    if e.speed > 1.5 && e.sent.len() > 0 && t - e.sent[e.sent.len() - 1] < e.speed / 72.0 && t > e.skip { e.vto = t + long; Av.frame_clear(e.film[0].frame); return }
+    let pix = e.film[0].pixels()
+    Av.frame_clear(e.film[0].frame)
+    if pix == 0 { return }
+    if early {
+        if e.spare != 0 { Mac.drop(e.spare) }
+        e.spare = pix
+        return
+    }
+    if e.spare != 0 { Mac.drop(e.spare); e.spare = 0 }
+    if e.sent.len() == 0 { e.first(pix, if e.loose { e.skip } else { std.f64.max(t, out) }) } else {
+        let when = std.f64.max(t, e.skip)
+        if e.going && t + long < e.at() { e.now.late += 1 }
+        e.show(pix, when, false)
+        e.sent.push(when)
+        e.vto = when + long
+    }
+    Mac.drop(pix)
+}
+
+/// The first picture after a jump is seen at once, wherever the clock is. While the film rests, the clock stands
+/// where the picture begins, so that a step is always a whole one.
+fn Engine.first(mut e: Engine, pix: u64, t: f64) needs { Av, Mac } {
+    e.loose = false
+    if !e.play && t < e.skip { e.skip = t; e.pace(0.0, moment(t)) }
+    e.show(pix, e.skip, true)
+    e.hold(pix, e.skip)
+    e.sent.push(e.skip)
+    e.vto = std.f64.max(t, e.skip) + e.long
+    e.now.busy = false
+}
+
+/// Decodes a bit of sound and hands it on.
+fn Engine.sound(mut e: Engine) needs { Av, Mac } {
+    let p = e.pieces[e.piece]
+    let out = e.outs[e.piece]
+    let .Some(s) = e.film[0].sound() else { e.aend = true; return }
+    if s.rate == 0 { return }
+    let n = s.pcm.len() / 2
+    let rate = s.rate.to_f64()
+    // Sound without a time goes where the last ended.
+    let at = if s.at < 0.0 { p.from + e.ato - out } else { s.at }
+    if at >= p.to { e.aend = true; return }
+    let from = std.f64.max(p.from + std.f64.max(e.skip - out, 0.0), p.from)
+    let cut = if at < from { std.num.min(((from - at) * rate).round().to_u64(), n) } else { 0 }
+    let end = if at + n.to_f64() / rate > p.to { std.num.min(((p.to - at) * rate).round().to_u64(), n) } else { n }
+    if end <= cut { return }
+    let t = out + at - p.from + cut.to_f64() / rate
+    // Steps of less than a tenth of a picture come from rounding, and closing them keeps the sound smooth.
+    if (t - e.ato).abs() < 0.004 { t = e.ato }
+    e.hear(s.pcm, cut, end, s.rate, t)
+    e.ato = t + (end - cut).to_f64() / rate
+}
+
+fn Engine.hear(mut e: Engine, pcm: Vec<f32>, from: u64, to: u64, rate: u64, t: f64) needs { Av, Mac } {
+    let out: [u64; 1] = [0]
+    if e.ear_shape == 0 || e.ear_rate != rate {
+        if e.ear_shape != 0 { Mac.drop(e.ear_shape) }
+        // Left and right as fractions of four bytes: rate, kind and marks, bytes and pictures a packet, and so on.
+        let basic: [u64; 5] = [rate.to_f64().to_bits(), 0x6c70636d | (9 << 32), 8 | (1 << 32), 8 | (2 << 32), 32]
+        let _ = Mac.sound(0, basic, 0, 0, 0, 0, 0, mut out)
+        e.ear_shape = out[0]
+        e.ear_rate = rate
+    }
+    let part: Vec<f32> = pcm.view_of()[from * 2..to * 2].to_vec()
+    if (e.gain - 1.0).abs() > 0.001 { for x in mut part { x = soft(x.to_f64() * e.gain).to_f32() } }
+    let size = part.len() * 4
+    out = [0]
+    if Mac.block(0, 0, size, 0, 0, 0, size, 1, mut out) != 0 { return }
+    let block = out[0]
+    let _ = Mac.fill(part, block, 0, size)
+    out = [0]
+    let when = Moment { value: (t * rate.to_f64()).round().to_i64(), scale: rate.to_i32(), flags: 1, epoch: 0 }
+    if Mac.heard(0, block, e.ear_shape, (to - from).to_i64(), move when, 0, mut out) == 0 && out[0] != 0 {
+        let _ = Mac.one(e.ear, Mac.name(c"enqueueSampleBuffer:"), out[0])
+        Mac.drop(out[0])
+    }
+    Mac.drop(block)
+}
+
+/// Louder than there is room for bends instead of breaking.
+fn soft(x: f64) -> f64 {
+    let a = x.abs()
+    if a <= 0.8 { return x }
+    let y = 0.8 + 0.2 * ((a - 0.8) / 0.2).tanh()
+    if x < 0.0 { 0.0 - y } else { y }
+}
+
+/// How many pictures may wait for their turn: about 90 MB of them, whatever their size.
+fn Engine.most(e: Engine) -> u64 {
+    if e.film.len() == 0 { return 4 }
+    let a = e.film[0].about.px * e.film[0].about.py * 3 / 2 * (if e.deep { 2 } else { 1 })
+    let usual = std.num.clamp(90_000_000 / std.num.max(a, 1), 4, 12)
+    // Another part comes soon, and finding its beginning takes a moment: a few more are put by for that.
+    if e.piece + 1 < e.pieces.len() && e.vto > e.outs[e.piece + 1] - 1.5 { usual * 3 } else { usual }
+}
+
+/// Does the next thing that has to be done. The Mac would take fewer pictures ahead, too few to get over a cut.
+/// How many wait is up to `most`. False when there is nothing to do for now.
+fn Engine.pump(mut e: Engine) -> bool needs { Av, Mac } {
+    if e.pieces.len() == 0 || e.film.len() == 0 || e.stale { return false }
+    let at = e.at()
+    while e.sent.len() > 1 && e.sent[1] <= at { let _ = (try e.sent.remove(0)).ok() }
+    if e.vend && e.aend {
+        if e.piece + 1 < e.pieces.len() {
+            let next = e.piece + 1
+            // What comes before the next part is not wanted, however the pictures of it fall.
+            e.skip = e.outs[next]
+            e.loose = false
+            e.enter(next, e.pieces[next].from)
+            return true
+        }
+        if e.now.busy { e.now.busy = false }
+        return false
+    }
+    e.catch_up(at)
+    let hungry = !e.aend && e.ato < at + 0.5 * std.f64.max(e.speed, 1.0)
+    if !e.vend && e.sent.len() < e.most() && !(hungry && e.sent.len() > 2) { e.picture(); return true }
+    if !e.aend && e.ato < at + 1.2 * std.f64.max(e.speed, 1.0) { e.sound(); return true }
+    false
+}
+
+/// When the pictures don't keep up with the clock, more of them are left out, and then the film is leapt over.
+fn Engine.catch_up(mut e: Engine, at: f64) needs { Av, Mac } {
+    if !e.going || e.vend || e.speed < 1.5 || e.vto >= at { return }
+    if e.skim < 2 {
+        if e.vto < at - 0.3 * e.speed { e.skim = 2; e.film[0].leave_out(2) }
+        return
+    }
+    if !e.deaf || at < e.leapt { return }
+    let p = e.pieces[e.piece]
+    let out = e.outs[e.piece]
+    e.leapt = at + 0.25 * e.speed
+    e.film[0].go(std.f64.min(p.from + e.leapt - out, p.to))
+}
+
+/// Whether there is enough to begin with.
+fn Engine.fed(e: Engine) -> bool {
+    let seen = e.vend || e.sent.len() > 1
+    let heard = e.aend || e.ato > e.skip + 0.12
+    seen && heard
+}
+
+/// Starts, stops and ends when it is time to.
+fn Engine.mind(mut e: Engine) needs { Av, Mac } {
+    if e.pieces.len() == 0 { return }
+    if e.now.busy && e.film.len() > 0 && !e.film[0].has_pictures() && (e.aend || e.ato > e.skip) { e.now.busy = false }
+    if e.play && !e.going && !e.now.ended && e.fed() { e.pace(e.speed, never()) }
+    let over = e.vend && e.aend && e.piece + 1 >= e.pieces.len()
+    if e.going && over && e.at() >= std.f64.max(e.vto, e.ato) - 0.001 {
+        e.pace(0.0, moment(e.dur))
+        e.play = false
+        e.now.ended = true
+    }
+}
+
+/// What has to be left out at a speed: 700 million points a second is about what the chip in a Mac decodes with room
+/// to spare.
+fn skim_for(a: About, v: f64) -> u64 {
+    let load = a.px.to_f64() * a.py.to_f64() * (if a.fps > 0.0 { a.fps } else { 30.0 }) * v / 700.0e6
+    if load <= 1.0 { 0 } else if load <= 1.6 { 1 } else { 2 }
+}
+
+/// Goes on at another speed. What can't be heard isn't decoded, and what can't be decoded in time is left out.
+fn Engine.quicken(mut e: Engine, v0: f64) needs { Av, Mac } {
+    let v = std.f64.max(std.f64.min(v0, 100.0), 0.02)
+    e.speed = v
+    let deaf = v > 8.0 && e.film.len() > 0 && e.film[0].has_pictures()
+    let skim = if e.film.len() > 0 { skim_for(e.film[0].about, v) } else { 0 }
+    let less = skim < e.skim || e.deaf && !deaf
+    let more = skim != e.skim || deaf != e.deaf
+    e.deaf = deaf
+    e.skim = skim
+    if e.film.len() > 0 && more { e.film[0].deaf = deaf; e.film[0].leave_out(skim) }
+    if e.film.len() > 0 { e.film[0].apart = v / 30.0 }
+    if deaf && !e.aend { e.aend = true; let _ = Mac.ask(e.ear, Mac.name(c"flush")) }
+    // Pictures that were left out are needed again, and so is the sound.
+    if less && e.pieces.len() > 0 { e.seek(e.at(), true) } else if e.going { e.pace(v, never()) }
+}
+
+fn Engine.follow(mut e: Engine, o: Order) -> bool needs { Av, Mac } {
+    match o {
+        .Load { files, pieces, at, play } => {
+            e.drop_film()
+            e.drop_stills()
+            e.files = files.clone()
+            e.voice = -1
+            e.now.failed = false
+            e.play = play
+            e.lay(pieces)
+            e.seek(at, true)
+        }
+        .Cut { pieces, at } => { e.lay(pieces); e.seek(at, true) }
+        .Play => if !e.play && e.pieces.len() > 0 {
+            e.play = true
+            if e.now.ended { e.seek(0.0, true) } else if e.stale { e.seek(e.at(), true) }
+        }
+        .Pause => if e.play {
+            e.play = false
+            if e.going { e.pace(0.0, never()) }
+        }
+        .Seek { at, exact } => e.seek(at, exact)
+        .Step(n) => {
+            if e.play { e.play = false; e.pace(0.0, never()) }
+            let at = e.at()
+            if n == 1 && !e.stale && !e.now.busy && e.sent.len() > 1 { e.pace(0.0, moment(e.sent[1])) }
+            else { e.seek((if e.sent.len() > 0 { e.sent[0] } else { at }) + e.long * (n.to_f64() + 0.5), true) }
+        }
+        .Speed(v) => e.quicken(v)
+        .Glow(on) => { e.glows = on; if on && e.last != 0 { if light_of(e.last, mut e.now.light) { e.now.lights += 1 } } }
+        .Loud { volume, gain } => {
+            give(e.ear, "volume", number(volume))
+            if (gain - e.gain).abs() > 0.001 { e.gain = gain; if e.pieces.len() > 0 { e.seek(e.at(), true) } }
+        }
+        .Voice(i) => {
+            e.voice = i
+            if e.film.len() > 0 { e.film[0].open_sound(i); e.film[0].spare(); e.seek(e.at(), true) }
+        }
+        .Wear(d) => {
+            e.tailor.wear(d)
+            if e.pieces.len() > 0 && !e.play {
+                let at = e.at()
+                if e.last != 0 && (e.last_at - at).abs() < 0.001 {
+                    let _ = Mac.ask(e.pic, Mac.name(c"flush"))
+                    e.show(e.last, at, true)
+                    e.stale = true
+                } else { e.seek(at, true) }
+            }
+        }
+        .Close => {
+            e.pace(0.0, never())
+            let _ = Mac.ask(e.pic, Mac.name(c"flush"))
+            let _ = Mac.ask(e.ear, Mac.name(c"flush"))
+            e.drop_film()
+            e.drop_stills()
+            e.pieces = []
+            e.play = false
+            e.now = Now { done: e.now.done }
+        }
+        .Quit => return false
+    }
+    true
+}
+
+/// Lives as long as the window. Everything it is told comes in through `orders`; what it has to say is in `now`.
+pub fn play(s: Screen, orders: std.sync.Channel<Order>, now: Shared<Mutex<Now>>) needs { Av, Mac } {
+    let pool = Mac.hold()
+    let e = Engine.open(s)
+    Mac.free(pool)
+    let on = true
+    let idle = false
+    while on {
+        let pool2 = Mac.hold()
+        let wait: u64 = if !idle { 0 } else if e.going { 6_000_000 } else { 120_000_000 }
+        let mail: Vec<Order> = []
+        if idle { if std.sync.Channel.recv_timeout(orders, wait) is .Ok(o) { mail.push(o) } }
+        let _ = std.sync.Channel.drain(orders, mut mail)
+        for i in 0..mail.len() {
+            e.now.done += 1
+            // Of many places in a row only the last one counts, and of many colours too.
+            let old = i + 1 < mail.len() && (mail[i] is .Seek { .. } && mail[i + 1] is .Seek { .. } || mail[i] is .Wear(_) && mail[i + 1] is .Wear(_))
+            if !old && on { on = e.follow(mail[i]) }
+        }
+        idle = !e.pump()
+        e.mind()
+        e.now.at = std.f64.max(std.f64.min(e.at(), e.dur), 0.0)
+        e.now.dur = e.dur
+        if e.sent.len() > 0 { e.now.seen = e.sent[0] }
+        e.now.playing = e.play
+        e.now.on_chip = e.film.len() > 0 && e.film[0].on_chip
+        let n = e.now
+        Shared.with_mutex(now) { mut m => m = n }
+        Mac.free(pool2)
+    }
+    let pool3 = Mac.hold()
+    e.pace(0.0, never())
+    e.drop_film()
+    e.drop_stills()
+    e.tailor.close()
+    if e.shape != 0 { Mac.drop(e.shape) }
+    if e.ear_shape != 0 { Mac.drop(e.ear_shape) }
+    Mac.drop(e.ear)
+    Mac.drop(e.sync)
+    Mac.free(pool3)
+}

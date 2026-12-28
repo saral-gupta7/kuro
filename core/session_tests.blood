@@ -1,0 +1,310 @@
+namespace kuro
+
+const DIR: str = "out/films"
+
+/// Ten seconds in three scenes, 25 pictures a second, two chapters, two lines of subtitles.
+fn some() -> Session needs { std.sys.Fs } {
+    let s = Session {}
+    s.opened(Facts { path: "/films/walk.mp4", dur: 10.0, w: 1920.0, h: 1080.0, fps: 25.0, chapters: [Mark { at: 0.0, name: "Intro" }, Mark { at: 6.0, name: "Rest" }] })
+    s.scenes_found([3.0, 7.0])
+    s.words_loaded("1\n00:00:01,000 --> 00:00:02,000\nThe shepherd wakes\n\n2\n00:00:05,000 --> 00:00:06,000\nWinter ends\n", 0)
+    s.asks.clear()
+    s.note = ""
+    s
+}
+
+fn type_in(mut s: Session, t: str) needs { std.sys.Fs } { for k in keys_of(t) { s.press(k) } }
+fn at(s: Session, t: f64) -> bool { (s.now - t).abs() < 0.002 }
+fn is_long(s: Session, t: f64) -> bool { (s.dur() - t).abs() < 0.002 }
+
+test "going about" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "l"); assert at(s, 5.0)
+        type_in(mut s, "h"); assert at(s, 0.0)
+        type_in(mut s, "w"); assert at(s, 3.0)
+        type_in(mut s, "w"); assert at(s, 7.0)
+        type_in(mut s, "b"); assert at(s, 3.0)
+        type_in(mut s, "gg2w"); assert at(s, 7.0)
+        type_in(mut s, "50%"); assert at(s, 5.0)
+        type_in(mut s, "G"); assert at(s, 10.0)
+        type_in(mut s, "0)"); assert at(s, 1.0)
+        type_in(mut s, ")"); assert at(s, 5.0)
+        type_in(mut s, "("); assert at(s, 1.0)
+        type_in(mut s, "}"); assert at(s, 6.0)
+        type_in(mut s, "magg'a"); assert at(s, 6.0)
+        type_in(mut s, "9l"); assert at(s, 10.0)
+        type_in(mut s, "/winter<cr>"); assert at(s, 5.0) && s.mode is .Watch
+        type_in(mut s, ":0:04<cr>"); assert at(s, 4.0)
+    }
+}
+
+test "cutting with operators" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "wdw"); assert is_long(s, 6.0) && at(s, 3.0)
+        type_in(mut s, "u"); assert is_long(s, 10.0) && s.edit.clips.len() == 1
+        type_in(mut s, "<c-r>"); assert is_long(s, 6.0)
+        type_in(mut s, "u:0:05<cr>dd"); assert is_long(s, 6.0) && at(s, 3.0)
+        type_in(mut s, "u:0:05<cr>dis"); assert is_long(s, 6.0)
+        // What was cut can be put in elsewhere.
+        type_in(mut s, "Gp"); assert is_long(s, 10.0) && s.edit.clips.len() == 3 && (s.edit.clips[2].from - 3.0).abs() < 0.001
+        type_in(mut s, "uu"); assert is_long(s, 10.0)
+        // The same again, twice.
+        type_in(mut s, "0dl"); assert is_long(s, 5.0)
+        type_in(mut s, "u0:set step 1<cr>dl..") ; assert is_long(s, 7.0)
+        type_in(mut s, "uuu"); assert is_long(s, 10.0)
+        type_in(mut s, "06l\"byic"); assert is_long(s, 10.0) && s.regs.len() == 2
+        type_in(mut s, "d}"); assert is_long(s, 6.0)
+        type_in(mut s, "0dG"); assert is_long(s, 6.0) && s.bad
+        type_in(mut s, "3x"); assert is_long(s, 5.88)
+    }
+}
+
+test "scenes are looked for when they are needed" {
+    provide { std.sys.Fs.Empty } {
+        let s = Session {}
+        s.opened(Facts { path: "/a.mp4", dur: 10.0, fps: 25.0 })
+        s.asks.clear()
+        type_in(mut s, "2dw")
+        assert s.asks.len() == 1 && s.asks[0] is .FindScenes && is_long(s, 10.0)
+        s.scenes_found([4.0, 6.0])
+        assert is_long(s, 4.0) && s.then.is_empty()
+        let t = Session {}
+        t.opened(Facts { path: "/a.mp4", dur: 10.0, fps: 25.0 })
+        type_in(mut t, "5ldis")
+        t.scenes_found([4.0, 26.0])
+        assert t.dur() < 10.0
+    }
+}
+
+test "macros, maps and the same again" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "qaLLLq"); assert s.taping == 0 && s.tapes.len() == 1 && s.tapes[0].keys.len() == 3
+        s.asks.clear()
+        type_in(mut s, "2@a"); assert s.asks.len() == 6
+        type_in(mut s, "@@"); assert s.asks.len() == 9
+        type_in(mut s, ":map X dd<cr>X"); assert is_long(s, 7.0)
+        type_in(mut s, ":map Y :speed 2<cr>"); s.press(key('Y')); assert s.edit.speed == 2.0
+    }
+}
+
+test "silences and lines go" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, ":g/silence/d<cr>")
+        assert s.asks[s.asks.len() - 1] is .FindSilence
+        s.silence_found([(2.0, 4.0), (8.0, 10.0)])
+        assert is_long(s, 10.0 - 1.76 - 1.76) && s.edit.clips.len() == 4 || s.edit.clips.len() == 3
+        type_in(mut s, "u"); assert is_long(s, 10.0)
+        type_in(mut s, ":g/shepherd/d<cr>"); assert is_long(s, 9.0)
+        type_in(mut s, "u:v/shepherd/d<cr>"); assert is_long(s, 1.0)
+    }
+}
+
+test "choosing a stretch" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "wv"); assert s.mode is .Edit && s.sel_a == 3.0 && s.sel_b == 7.0
+        type_in(mut s, "w"); assert s.sel_b == 8.0
+        type_in(mut s, "2b"); assert s.sel_b == 6.0
+        type_in(mut s, "l"); assert s.sel_a == 4.0 && s.sel_b == 7.0
+        type_in(mut s, "9h"); assert s.sel_a == 0.0 && s.sel_b == 3.0
+        type_in(mut s, "l<cr>"); assert is_long(s, 7.0) && s.mode is .Edit
+        type_in(mut s, "u"); assert is_long(s, 10.0)
+        type_in(mut s, "t"); assert s.dur() < 4.0
+        type_in(mut s, "<esc>u"); assert s.mode is .Watch && is_long(s, 10.0)
+        type_in(mut s, "vc"); assert s.mode is .Menu && s.part is .Some(_)
+        type_in(mut s, "bit.mp4<cr>")
+        if s.asks[s.asks.len() - 1] is .Make { wish, clips } { assert wish.to == "/films/bit.mp4" && clips.len() == 1 && long(clips) < 5.0 } else { assert false }
+        assert s.mode is .Edit && s.part is .None
+    }
+}
+
+test "colours by hand" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "Klll"); assert s.edit.tone.light == 3
+        type_in(mut s, "jH"); assert s.edit.tone.contrast == -10
+        type_in(mut s, "u"); assert s.edit.tone.contrast == 0 && s.edit.tone.light == 3
+        type_in(mut s, "u"); assert s.edit.tone.light == 0
+        type_in(mut s, "<esc>:filter noir<cr>"); assert s.edit.tone.look == 1 && s.mode is .Watch
+        type_in(mut s, "\\"); assert s.wipe is .Some(_)
+        type_in(mut s, "<esc>gy"); assert s.wipe is .None
+        type_in(mut s, "ugp"); assert s.edit.tone.look == 1
+        type_in(mut s, "r:crop 1:1<cr>f"); assert s.edit.turn == 1 && s.edit.crop.w < 0.6 && s.edit.mirror
+        type_in(mut s, ":reset<cr>"); assert s.edit.is_plain(10.0)
+        type_in(mut s, "u"); assert s.edit.mirror
+    }
+}
+
+test "the list behind the colon" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, ":"); assert s.mode is .Menu && s.rows.len() == ACTIONS.len() && s.rows[0].label == "Edit"
+        type_in(mut s, "<cr>"); assert s.mode is .Edit
+        type_in(mut s, "<esc>:silen"); assert s.rows[0].label == "Remove silences"
+        type_in(mut s, "<esc>:w <25M"); assert s.rows[0].label.contains("25 MB")
+        type_in(mut s, "<esc>:w x.webm"); assert s.rows[0].label.contains("can’t write")
+        type_in(mut s, "<esc>:nothing at all<cr>"); assert s.bad
+        type_in(mut s, ":w<cr>"); assert s.note.starts_with("Nothing was changed")
+        s.asks.clear()
+        type_in(mut s, "f:w<cr>")
+        if s.asks[s.asks.len() - 1] is .Make { wish, .. } { assert wish.to == "/films/walk edited.mp4" } else { assert false }
+        type_in(mut s, ":settings<cr>"); assert s.rack is .Settings
+        let was = s.set.resume
+        type_in(mut s, "jjjjjl"); assert s.set.resume != was
+        type_in(mut s, "<esc>"); assert s.mode is .Watch
+        type_in(mut s, "?"); assert s.mode is .Help
+        type_in(mut s, "<esc>"); assert s.mode is .Watch
+    }
+}
+
+test "speed, sound and picture" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "kj"); assert s.volume == 0.95
+        type_in(mut s, "2>"); assert s.pace == 1.5
+        type_in(mut s, "<lt>"); type_in(mut s, ":speed 2<cr>"); assert s.edit.speed == 2.0
+        type_in(mut s, "="); assert s.asks[s.asks.len() - 1] is .FindLoudness
+        s.loudness_found(.Some((-28.0, -14.0))); assert s.edit.gain > 3.5 && s.edit.gain < 4.1
+        type_in(mut s, "zizi"); assert s.zoom > 1.5
+        type_in(mut s, "zz"); assert s.zoom == 1.0
+        type_in(mut s, "yit"); assert s.asks[s.asks.len() - 1] is .ReadText
+        assert s.intro() is .Some(_)
+    }
+}
+
+test "the library" {
+    provide { std.sys.SystemFs } {
+        let s = Session {}
+        s.go_folder(DIR)
+        let n = s.shelf.shown.len()
+        assert s.mode is .Library && n >= 16
+        for i in 0..n { assert !s.shelf.all[s.shelf.shown[i]].name.ends_with(".srt") }
+        type_in(mut s, "/talk<cr>"); assert s.shelf.shown.len() == 1
+        type_in(mut s, "<cr>"); if s.asks[0] is .Open(all) { assert all[0].ends_with("talk.mkv") } else { assert false }
+        type_in(mut s, "<esc>"); assert s.shelf.shown.len() == n
+        type_in(mut s, "ggmm"); assert s.shelf.these().len() == 2
+        type_in(mut s, ":argdo w .mp4 720p<cr>"); if s.asks[s.asks.len() - 1] is .Batch { paths, does } { assert paths.len() == 2 && does == "w .mp4 720p" } else { assert false }
+        type_in(mut s, "d"); assert s.mode is .Sure && s.sure.len() == 2
+        type_in(mut s, "n"); assert s.mode is .Library && s.sure.len() == 0
+        type_in(mut s, "<esc>GO"); assert s.rack is .Orders
+        type_in(mut s, "<down><cr>"); assert s.shelf.order == "newest"
+    }
+    let f = Film { path: "/a", name: "Walk 2024.mkv", size: 600_000_000, known: true, dur: 700.0, w: 3840.0, h: 2160.0, codec: "hevc" }
+    assert passes(f, "walk 4k hevc >10min >500mb") && !passes(f, ">20min") && !passes(f, "<500mb") && !passes(f, "1080p") && passes(f, "mkv")
+    assert natural("film 2", "film 10") is .Less && natural("B", "a") is .Greater
+}
+
+test "a film is as it was left" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let t = std.test.TempDir.with_prefix("kuro")?
+        let s = Session { store: "${t.path()}/state" }
+        let f = Facts { path: "out/films/h264.mp4", dur: 6.0, fps: 30.0 }
+        s.opened(f.clone())
+        s.scenes_found([])
+        s.cut_out(1.0, 2.0)
+        s.now = 3.0
+        s.put_by()
+        // Five seconds in counts as begun; this is less, so only the cut is kept.
+        s.opened(f.clone())
+        assert is_long(s, 5.0) && s.now == 0.0
+        s.run("reset")
+        s.now = 0.0
+        s.put_by()
+        s.opened(f.clone())
+        assert is_long(s, 6.0)
+        s.set.step = 7.0
+        s.write_state()
+        let u = Session { store: s.store.clone() }
+        u.read_state()
+        assert u.set.step == 7.0
+        std.test.TempDir.close_quiet(move t)
+    }
+}
+
+test "a film that isn't changed is copied" {
+    let e = Edit { clips: [Clip { file: 0, from: 0.0, to: 60.0 }] }
+    let f = Facts { dur: 60.0, w: 1920.0, h: 1080.0, codec: "h264", size: 9_000_000 }
+    assert as_it_is(e, f, Wish { to: "a.mp4" })
+    assert !as_it_is(e, f, Wish { to: "a.gif" })
+    assert !as_it_is(e, f, Wish { to: "a.mp4", limit: 1_000_000 })
+    assert !as_it_is(e, f, Wish { to: "a.mp4", tall: 720 })
+    f.codec = "vp9"
+    assert !as_it_is(e, f, Wish { to: "a.mp4" })
+    assert as_it_is(e, f, Wish { to: "a.mkv" })
+    e.clips[0].from = 2.0
+    assert !as_it_is(e, f, Wish { to: "a.mkv" })
+}
+
+test "an operator reaches to a time that is typed" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, ":2<cr>d:5<cr>"); assert is_long(s, 7.0) && at(s, 2.0)
+        type_in(mut s, "u"); assert is_long(s, 10.0)
+        // Thought better of it: the next time that is typed only goes there.
+        type_in(mut s, "d:<esc>:4<cr>"); assert is_long(s, 10.0) && at(s, 4.0)
+    }
+}
+
+test "any speed from a twentieth to a hundred" {
+    provide { std.sys.Fs.Empty } {
+        for i in 1..PACES.len() { assert PACES[i] > PACES[i - 1]; assert pace_at(PACES[i]) > pace_at(PACES[i - 1]) }
+        assert pace_at(SLOWEST) == 0.0 && pace_at(FASTEST) == 1.0 && pace_from(0.0) == SLOWEST && pace_from(1.0) == FASTEST
+        for m in PACE_MARKS { assert (pace_from(pace_at(m)) - m).abs() < 0.0001 }
+        let s = some()
+        type_in(mut s, "99>"); assert s.pace == FASTEST
+        type_in(mut s, "99<lt>"); assert s.pace == SLOWEST
+        type_in(mut s, "gs"); assert s.mode is .Speed
+        type_in(mut s, "33.3<cr>"); assert s.pace == 33.3
+        type_in(mut s, "="); assert s.pace == 1.0
+        type_in(mut s, "l"); assert s.pace == 1.05
+        type_in(mut s, "hh"); assert s.pace == 0.95
+        type_in(mut s, "500<cr>"); assert s.pace == FASTEST
+        type_in(mut s, "<esc>"); assert s.mode is .Watch
+        type_in(mut s, "g="); assert s.pace == 1.0
+        type_in(mut s, "g="); assert s.pace == FASTEST
+    }
+}
+
+test "precisely, to the picture" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, "t"); assert s.mode is .Fine && s.stride == 0
+        type_in(mut s, "l"); assert at(s, 0.04)
+        type_in(mut s, "100G"); assert s.picture_no(s.now) == 100 && s.timecode(s.now) == "0:00:03:24"
+        type_in(mut s, "l"); assert s.picture_no(s.now) == 101
+        type_in(mut s, "20l"); assert s.picture_no(s.now) == 121
+        type_in(mut s, "20h"); assert s.picture_no(s.now) == 101
+        type_in(mut s, "jj"); assert s.stride == 2
+        let was = s.now
+        type_in(mut s, "l"); assert at(s, was + 0.1)
+        type_in(mut s, "kk50Gi60Go"); assert s.fine_part() is .Some(_)
+        if s.fine_part() is .Some((a, b)) { assert (a - 49.0 * 0.04).abs() < 0.0001 && (b - 60.0 * 0.04).abs() < 0.0001 }
+        type_in(mut s, "d"); assert is_long(s, 10.0 - 11.0 * 0.04)
+        type_in(mut s, "u"); assert is_long(s, 10.0)
+        if s.where_is("120f") is .Some(t) { assert s.picture_no(t) == 120 } else { assert false }
+        if s.where_is("0:00:03:24") is .Some(t) { assert s.picture_no(t) == 100 } else { assert false }
+        type_in(mut s, "99j"); assert s.stride == STRIDES.len() - 1
+        type_in(mut s, "<esc>"); assert s.mode is .Watch
+    }
+}
+
+test "every theme can be read, and is found by its name" {
+    for i in 0..THEMES.len() {
+        let t = THEMES[i]
+        assert theme_at(t.name) == .Some(i)
+        assert pale(t.ground) != pale(t.strong)
+    }
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, ":theme arrakis<cr>"); assert THEMES[s.set.theme].name == "Arrakis"
+        s.mode = .Welcome
+        type_in(mut s, "<cr>"); assert s.step_at == 1
+        let was = s.set.theme
+        type_in(mut s, "l"); assert s.set.theme != was
+        type_in(mut s, "<cr><cr>"); assert s.welcomed && s.mode is .Library
+    }
+}

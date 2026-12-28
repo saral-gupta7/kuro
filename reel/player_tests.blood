@@ -1,0 +1,178 @@
+namespace reel
+
+fn nap(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms)) }
+
+fn look(now: Shared<Mutex<Now>>) -> Now { Shared.with_mutex(now) { mut m => m } }
+
+/// Waits until `want` orders are done and the picture is there.
+fn settled(now: Shared<Mutex<Now>>, want: u64) -> Now needs { std.sys.Clock } {
+    for _ in 0..600u64 {
+        let n = look(now)
+        if n.done >= want && !n.busy { return n }
+        nap(5)
+    }
+    look(now)
+}
+
+fn say(orders: std.sync.Channel<Order>, move o: Order) { let _ = std.sync.Channel.send(orders, move o) }
+
+@inline
+fn with_player(f: (std.sync.Channel<Order>, Shared<Mutex<Now>>) -> () from { f }) needs { std.tasks.Tasks, Av, Mac } {
+    let orders: std.sync.Channel<Order> = std.sync.Channel.new(0)
+    let now = Shared.new_mutex(Now {})
+    let s = new_screen()
+    scope {
+        let t = fork { play(s, orders, now) }
+        f(orders, now)
+        say(orders, .Quit)
+        std.tasks.Task.join_ok(move t)
+    }
+    std.sync.Channel.release(move orders)
+    Shared.release_mutex(move now)
+}
+
+fn load(name: str, from: f64, to: f64, on: bool) -> Order { Order.Load { files: ["out/films/$name"], pieces: [Piece { file: 0, from, to }], at: 0.0, play: on } }
+
+test "a film plays at its own pace, and stops at its end" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            say(o, load("h264.mp4", 0.0, 6.0, true))
+            let _ = settled(now, 1)
+            nap(300)
+            let a = look(now)
+            nap(1000)
+            let b = look(now)
+            assert a.playing && b.at - a.at > 0.93 && b.at - a.at < 1.07 && b.on_chip
+            say(o, .Speed(2.0))
+            nap(100)
+            let c = look(now)
+            nap(1000)
+            let d = look(now)
+            assert d.at - c.at > 1.85 && d.at - c.at < 2.15
+            say(o, .Pause)
+            let e = settled(now, 3)
+            nap(200)
+            assert !e.playing && (look(now).at - e.at).abs() < 0.02
+            say(o, .Seek { at: 5.5, exact: true })
+            say(o, .Play)
+            nap(900)
+            let z = look(now)
+            assert z.ended && !z.playing && z.at == 6.0 && z.late == 0
+        }
+    }
+}
+
+test "going to a picture, and one picture on or back" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            say(o, load("steps.mp4", 0.0, 4.0, false))
+            assert settled(now, 1).at == 0.0
+            say(o, .Seek { at: 2.01, exact: true })
+            assert (settled(now, 2).at - 2.0).abs() < 0.001
+            say(o, .Step(1))
+            assert (settled(now, 3).at - 49.0 / 24.0).abs() < 0.001
+            say(o, .Step(-1))
+            assert (settled(now, 4).at - 2.0).abs() < 0.001
+            say(o, .Step(-1))
+            assert (settled(now, 5).at - 47.0 / 24.0).abs() < 0.001
+            say(o, .Seek { at: 99.0, exact: true })
+            assert (settled(now, 6).at - 95.0 / 24.0).abs() < 0.002
+        }
+    }
+}
+
+test "parts play on without a gap, from one file or two" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            let parts: Vec<Piece> = [Piece { file: 0, from: 0.5, to: 1.0 }, Piece { file: 0, from: 3.0, to: 3.5 }, Piece { file: 1, from: 1.0, to: 1.5 }]
+            say(o, Order.Load { files: ["out/films/h264.mp4", "out/films/vp9.webm"], pieces: parts, at: 0.0, play: true })
+            let _ = settled(now, 1)
+            let t = std.sys.Clock.now()
+            let n = look(now)
+            while !n.ended && std.sys.Clock.now() < t + 4_000_000_000 { nap(5); n = look(now) }
+            let took = (std.sys.Clock.now() - t).to_f64() / 1e9
+            assert n.ended && (n.dur - 1.5).abs() < 0.001 && took > 1.4 && took < 1.75
+            // Thirty pictures a second for a second and a half.
+            assert n.shown >= 44 && n.shown <= 47 && n.late == 0
+        }
+    }
+}
+
+test "every kind of film plays" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            let done: u64 = 0
+            for f in ["hevc10.mkv", "hdr10.mkv", "hlg.mp4", "av1.mp4", "prores.mov", "mpeg4.avi", "wmv.wmv", "mpeg2.ts", "flv.flv", "turned.mp4", "surround.mkv", "song.mp3"] {
+                say(o, load(f, 0.0, 6.0, true))
+                done += 1
+                let _ = settled(now, done)
+                nap(500)
+                let n = look(now)
+                assert !n.failed && n.playing && n.at > 0.25 && n.at < 0.7
+                if f != "song.mp3" { assert n.shown > 10 }
+            }
+            say(o, load("nothing.mp4", 0.0, 6.0, true))
+            assert settled(now, done + 1).failed
+        }
+    }
+}
+
+/// A table that turns light into dark.
+fn upside_down() -> Dress {
+    let c: Vec<f32> = []
+    for b in 0..2u64 { for g in 0..2u64 { for r in 0..2u64 { c.push(1.0 - r.to_f32()); c.push(1.0 - g.to_f32()); c.push(1.0 - b.to_f32()); c.push(1.0) } } }
+    Dress { n: 2, cube: move c }
+}
+
+test "a table changes the colours, and leaves the left side as it was" {
+    provide { Av, Mac } {
+        let .Some(f) = Film.open("out/films/steps.mp4", true, false, 2) else { assert false; return }
+        f.go(0.0)
+        assert f.next_picture()
+        let pix = f.pixels()
+        let a = f.about.clone()
+        let t = Tailor {}
+        let d = upside_down()
+        d.bare = Part { w: 0.5, h: 1.0 }
+        t.wear(d)
+        assert t.on()
+        let out = t.fit(pix, false)
+        assert out != 0
+        if small(pix, a, 0) is .Some(was) { if small(out, a, 0) is .Some(is_now) {
+            let left = 4 * (90 * 320 + 40)
+            let right = 4 * (90 * 320 + 280)
+            assert (was.pixels[left].to_i64() - is_now.pixels[left].to_i64()).abs() < 4
+            assert was.pixels[right] < 40 && is_now.pixels[right] > 215
+        } }
+        Mac.drop(out)
+        Mac.drop(pix)
+        t.close()
+        f.drain_pool()
+        f.shut()
+    }
+}
+
+test "at any speed the picture is where the clock is" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            let done: u64 = 0
+            for f in ["long.mp4", "long.webm"] {
+                for v in [0.05f64, 0.5, 4.0, 16.0, 50.0, 100.0] {
+                    say(o, load(f, 0.0, 240.0, false))
+                    say(o, .Speed(v))
+                    say(o, .Play)
+                    done += 3
+                    let _ = settled(now, done)
+                    nap(500)
+                    let a = look(now)
+                    nap(1000)
+                    let b = look(now)
+                    let went = (b.at - a.at) / v
+                    assert went > 0.9 && went < 1.12
+                    // A third of a second of the watcher's time, and the two seconds between whole pictures.
+                    assert b.at - b.seen < 0.35 * v + 2.1 && b.seen <= b.at + 0.05
+                }
+            }
+        }
+    }
+}

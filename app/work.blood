@@ -1,0 +1,299 @@
+/// What takes a while, done beside the window: looking into films, and having FFmpeg make new ones.
+namespace kuroapp
+
+/// For the eyes: threads that only look.
+pub enum Eye {
+    /// What a film is, and a picture of it for its tile.
+    Know(str)
+    /// The picture nearest to a time that is quickly had. `key` is what the window calls it.
+    Still { path: str, at: f64, key: u64 }
+    /// Eight pictures from number `from` on, every `each`th.
+    Pics { path: str, from: u64, each: u64, key: u64 }
+    /// One moment as large as it is.
+    Whole { path: str, at: f64, why: Why }
+}
+
+@derive(Copy, Eq)
+pub enum Why { Keep, Copy, Read }
+
+pub enum Seen {
+    Known { path: str, about: Option<reel.About>, img: Option<image.Image> }
+    Still { key: u64, img: Option<image.Image> }
+    Pics { path: str, key: u64, from: u64, each: u64, all: Vec<(u64, image.Image)> }
+    Whole { why: Why, img: Option<image.Image> }
+    Read(str)
+}
+
+/// How large the small pictures are, in pixels.
+pub const SMALL: u64 = 300
+const TILE: u64 = 640
+
+pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { reel.Av, reel.Mac } {
+    let kept: Vec<reel.Peek> = []
+    let of = ""
+    let exact: Vec<reel.Peek> = []
+    let exact_of = ""
+    while (try std.sync.Channel.recv(jobs)).ok() is .Some(j) {
+        match j {
+            .Know(path) => {
+                let about = reel.probe(path)
+                let img: Option<image.Image> = .None
+                if about is .Some(a) { if a.w > 0.0 {
+                    if reel.Peek.open(path, true) is .Some(p0) {
+                        let p = move p0
+                        img = p.at(std.f64.min(a.dur * 0.12, 90.0), TILE, false)
+                        p.shut()
+                    }
+                } }
+                let _ = std.sync.Channel.send(back, Seen.Known { path, about: move about, img: move img })
+            }
+            .Still { path, at, key } => {
+                if of != path || kept.len() == 0 {
+                    for p in mut kept { p.shut() }
+                    kept = []
+                    of = path.clone()
+                    if reel.Peek.open(path, true) is .Some(p) { kept.push(move p) }
+                }
+                let img: Option<image.Image> = if kept.len() > 0 { kept[0].at(at, SMALL, false) } else { .None }
+                let _ = std.sync.Channel.send(back, Seen.Still { key, img: move img })
+            }
+            .Pics { path, from, each, key } => {
+                if exact_of != path || exact.len() == 0 {
+                    for p in mut exact { p.shut() }
+                    exact = []
+                    exact_of = path.clone()
+                    if reel.Peek.open(path, false) is .Some(p) { exact.push(move p) }
+                }
+                let all: Vec<(u64, image.Image)> = if exact.len() > 0 { exact[0].some(from, 8, each, 260) } else { [] }
+                let _ = std.sync.Channel.send(back, Seen.Pics { path, key, from, each, all: move all })
+            }
+            .Whole { path, at, why } => {
+                let img: Option<image.Image> = .None
+                if reel.Peek.open(path, false) is .Some(p0) {
+                    let p = move p0
+                    img = p.at(at, 0, true)
+                    p.shut()
+                }
+                if why is .Read {
+                    let said = if img is .Some(i) { reel.words_in(i) } else { "" }
+                    let _ = std.sync.Channel.send(back, Seen.Read(said))
+                } else { let _ = std.sync.Channel.send(back, Seen.Whole { why, img: move img }) }
+            }
+        }
+    }
+    for p in mut kept { p.shut() }
+    for p in mut exact { p.shut() }
+}
+
+/// For the hands: threads that have FFmpeg do something.
+pub struct Making { pub e: kuro.Edit, pub files: Vec<str>, pub facts: kuro.Facts, pub wish: kuro.Wish, pub cues: Vec<kuro.Cue>, pub voice: i64, pub words_size: f64 }
+
+pub enum Task {
+    Make(Making)
+    Words { path: str, index: i64 }
+    Scenes { path: str, large: bool }
+    Silence { path: str, voice: i64, dur: f64 }
+    Loud { path: str, voice: i64 }
+}
+
+pub struct Hand { pub id: u64, pub task: Task }
+
+pub enum Did {
+    /// `why` is empty when it went well.
+    Made { to: str, size: u64, why: str }
+    Words { text: str, index: i64, path: str }
+    Scenes { path: str, all: Vec<f64>, ok: bool }
+    Silence { path: str, all: Vec<(f64, f64)> }
+    Loud { path: str, found: Option<(f64, f64)> }
+}
+
+pub struct Done { pub id: u64, pub did: Did }
+
+/// The names of the files that belong to a job: `dir/id.pid`, `.said`, `.so-far` and what it needs.
+pub fn note_of(dir: str, id: u64, what: str) -> str { "$dir/$id.$what" }
+
+/// Runs FFmpeg with a line of words. What it says goes into a file; so does its number, for whoever wants it to stop.
+fn helped(tool: str, dir: str, id: u64, line: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let said = note_of(dir, id, "said")
+    let pid = note_of(dir, id, "pid")
+    // Somebody may have had enough before it began.
+    if std.sys.Fs.exists(note_of(dir, id, "stop")) ?? false { return (false, "stopped") }
+    let c = std.sys.command("/bin/sh")
+    for w in ["-c", "p=\"$$1\"; s=\"$$2\"; shift 2; echo $$$$ > \"$$p\"; exec \"$$0\" \"$$@\" 2> \"$$s\" > /dev/null < /dev/null", tool.clone(), pid, said.clone(), "-progress", note_of(dir, id, "so-far"), "-stats_period", "0.2"] { std.sys.arg(mut c, w) }
+    for w in line { std.sys.arg(mut c, w) }
+    let ok = try {
+        let r = std.sys.Process.run(c)?
+        if r.status is .Code { code } { code == 0 } else { false }
+    } catch { _ => false }
+    let t = std.text.from_utf8_lossy(std.sys.Fs.read(said) ?? [])
+    for w in ["pid", "said", "so-far"] { let _ = (try std.sys.Fs.remove(note_of(dir, id, w))).ok() }
+    (ok, if std.sys.Fs.exists(note_of(dir, id, "stop")) ?? false { "stopped" } else { t })
+}
+
+pub fn work(tool: str, dir: str, jobs: std.sync.Channel<Hand>, back: std.sync.Channel<Done>) needs { reel.Av, reel.Mac, std.sys.Fs, std.sys.Process } {
+    while (try std.sync.Channel.recv(jobs)).ok() is .Some(h) {
+        let id = h.id
+        let did: Did = match h.task {
+            .Make(m) => make(tool, dir, id, m)
+            .Words { path, index } => {
+                let to = note_of(dir, id, "srt")
+                let _ = helped(tool, dir, id, if index >= 0 { kuro.words_line(path, index, to) } else { ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", path.clone(), "-c:s", "srt", "-f", "srt", to.clone()] })
+                let text = std.text.from_utf8_lossy(std.sys.Fs.read(to) ?? [])
+                let _ = (try std.sys.Fs.remove(to)).ok()
+                Did.Words { text, index, path: path.clone() }
+            }
+            .Scenes { path, large } => { let (ok, said) = helped(tool, dir, id, kuro.scenes_line(path, large)); Did.Scenes { path: path.clone(), all: kuro.read_scenes(said), ok } }
+            .Silence { path, voice, dur } => { let (_, said) = helped(tool, dir, id, kuro.silence_line(path, voice)); Did.Silence { path: path.clone(), all: kuro.read_silence(said, dur) } }
+            .Loud { path, voice } => { let (_, said) = helped(tool, dir, id, kuro.loudness_line(path, voice)); Did.Loud { path: path.clone(), found: kuro.read_loudness(said) } }
+        }
+        let _ = (try std.sys.Fs.remove(note_of(dir, id, "stop"))).ok()
+        let _ = std.sync.Channel.send(back, Done { id, did: move did })
+    }
+}
+
+/// What the keys need to know of a film, from what the engine knows.
+pub fn facts_of(path: str, a: reel.About, size: u64) -> kuro.Facts {
+    let f = kuro.Facts { path: path.clone(), dur: a.dur, w: a.w, h: a.h, fps: a.fps, deep: a.bits > 8, hdr: !(a.range is .Plain), codec: a.codec.clone(), kind: a.kind.clone(), rate: a.rate, size }
+    for t in a.sounds { f.sounds.push(kuro.Voice { index: t.index.to_i64(), name: track_name(t), codec: t.codec.clone(), channels: t.channels, rate: t.rate }) }
+    for t in a.words { f.words.push(kuro.Voice { index: t.index.to_i64(), name: track_name(t), codec: t.codec.clone() }) }
+    for c in a.chapters { f.chapters.push(kuro.Mark { at: c.at, name: c.name.clone() }) }
+    f
+}
+
+fn track_name(t: reel.Track) -> str {
+    let l = match t.lang { "eng" => "English", "ger" | "deu" => "German", "fre" | "fra" => "French", "spa" => "Spanish", "ita" => "Italian", "jpn" => "Japanese", "hin" => "Hindi", "por" => "Portuguese", "rus" => "Russian", "chi" | "zho" => "Chinese", "kor" => "Korean", "ara" => "Arabic", "und" => "", _ => t.lang.clone() }
+    if t.title.is_empty() || t.title.lower() == l.lower() { l } else if l.is_empty() { t.title.clone() } else { "$l, ${t.title}" }
+}
+
+fn size_of(p: str) -> u64 needs { std.sys.Fs } { let st = (try std.sys.Fs.stat(p)).ok(); if st is .Some(x) { x.len } else { 0 } }
+
+/// Makes a new film. It gets its name only once it is whole, so nothing half done is ever left behind.
+fn make(tool: str, dir: str, id: u64, m: Making) -> Did needs { reel.Av, reel.Mac, std.sys.Fs, std.sys.Process } {
+    let to = m.wish.to.clone()
+    let e = m.e.clone()
+    let facts = m.facts.clone()
+    if facts.dur <= 0.0 {
+        let .Some(a) = reel.probe(m.files[0]) else { return Did.Made { to, size: 0, why: "it can’t be opened" } }
+        facts = facts_of(m.files[0], a, 0)
+        if e.clips.len() == 0 { e.clips = [kuro.Clip { file: 0, from: 0.0, to: a.dur }] }
+    }
+    let quiet: Vec<bool> = []
+    let dyes: Vec<str> = []
+    for f in m.files { let n: u64 = 0; let d = ""; if reel.probe(f) is .Some(a) { n = a.sounds.len(); d = a.dye.clone() }; quiet.push(n == 0); dyes.push(d) }
+    let kind = kuro.kind_of(to)
+    if facts.w <= 0.0 && !(kind == "m4a" || kind == "wav" || kind == "flac") { return Did.Made { to, size: 0, why: "there are no pictures in it. Try .m4a" } }
+    if quiet[0] && (kind == "m4a" || kind == "wav" || kind == "flac") { return Did.Made { to, size: 0, why: "there is no sound in it" } }
+    let w = m.wish.clone()
+    // Beside its place, so that giving it its name is all there is left to do.
+    w.to = std.path.join(std.path.parent(to) ?? "/", ".kuro-$id-${std.path.file_name(to) ?? "film"}")
+    if m.cues.len() == 0 && kuro.as_it_is(e, facts, w) { w.fast = true }
+    let extra: Vec<str> = []
+    let cube = ""
+    if !e.tone.is_plain() {
+        cube = note_of(dir, id, "cube")
+        extra.push(cube.clone())
+        let _ = (try std.sys.Fs.write_atomic(cube, e.tone.cube_file(33))).ok()
+    }
+    let subs = ""
+    if m.cues.len() > 0 && !w.fast {
+        // As the film will run: faster or slower.
+        let cues: Vec<kuro.Cue> = []
+        for c in m.cues { cues.push(kuro.Cue { from: c.from / e.speed, to: c.to / e.speed, text: c.text.clone() }) }
+        if w.burn { subs = burnt(dir, id, cues, kuro.new_size(e, facts, w), kuro.long(e.clips) / e.speed, m.words_size, mut extra) }
+        else { subs = note_of(dir, id, "words.srt"); extra.push(subs.clone()); let _ = (try std.sys.Fs.write_atomic(subs, kuro.write_cues(cues))).ok() }
+    }
+    let rest: f64 = 1.0
+    let why = "it couldn’t be made"
+    let size: u64 = 0
+    for turn in 0..4u64 {
+        let r = kuro.recipe(e, m.files, facts, w, cube, subs, m.voice, quiet, dyes, rest)
+        let (ok, said) = helped(tool, dir, id, r.line)
+        size = size_of(w.to)
+        if !ok || size == 0 { why = if said == "stopped" { said.clone() } else { last_line(said) }; size = 0; break }
+        if w.limit == 0 || size <= w.limit { why = ""; break }
+        why = "it doesn’t fit into ${kuro.weight(w.limit)}"
+        rest *= w.limit.to_f64() / size.to_f64() * 0.95
+        if turn == 3 { size = 0 }
+    }
+    if why.is_empty() {
+        let ok = try { std.sys.Fs.rename(w.to, to)?; true } catch { _ => false }
+        if !ok { why = "the folder can’t be written to" }
+    }
+    let _ = (try std.sys.Fs.remove(w.to)).ok()
+    for x in extra { let _ = (try std.sys.Fs.remove(x)).ok() }
+    Did.Made { to, size, why }
+}
+
+fn last_line(said: str) -> str {
+    let out = "it couldn’t be made"
+    for l in said.split("\n") { let t = l.trim(); if !t.is_empty() { out = t } }
+    if out.contains("Permission denied") || out.contains("Read-only") { "the folder can’t be written to" } else if out.contains("No space left") { "the disk is full" } else { out }
+}
+
+/// Draws every line of subtitles, and says in a list how long each stands.
+fn burnt(dir: str, id: u64, cues: [kuro.Cue], size: (u64, u64), secs: f64, scale: f64, mut extra: Vec<str>) -> str needs { reel.Mac, std.sys.Fs } {
+    let (w, h) = size
+    let list = "ffconcat version 1.0\n"
+    let none = note_of(dir, id, "0.png")
+    let blank = image.png_encode(reel.words_drawn("", w, h, 10.0)) ?? []
+    let _ = (try std.sys.Fs.write_atomic(none, blank)).ok()
+    extra.push(none.clone())
+    let at = 0.0
+    for i in 0..cues.len() {
+        let c = cues[i]
+        let from = std.f64.max(c.from, at)
+        if c.to - from < 0.01 { continue }
+        if from - at > 0.001 { list.push("file '$none'\nduration ${kuro.plain(from - at)}\n") }
+        let p = note_of(dir, id, "${i + 1}.png")
+        let b = image.png_encode(reel.words_drawn(c.text, w, h, std.f64.min(w.to_f64() * 0.62, h.to_f64()) * 0.052 * scale)) ?? []
+        let _ = (try std.sys.Fs.write_atomic(p, b)).ok()
+        extra.push(p.clone())
+        list.push("file '$p'\nduration ${kuro.plain(c.to - from)}\n")
+        at = c.to
+    }
+    // The last one is counted without its time, so there is one more.
+    if secs > at { list.push("file '$none'\nduration ${kuro.plain(secs - at)}\n") }
+    list.push("file '$none'\n")
+    let to = note_of(dir, id, "words.txt")
+    let _ = (try std.sys.Fs.write_atomic(to, list)).ok()
+    extra.push(to.clone())
+    to
+}
+
+/// A still as the film is meant to look: its colours, its shape, and which way up.
+pub fn dressed(i: image.Image, e: kuro.Edit) -> image.Image {
+    let c = e.crop
+    let x0 = (i.w.to_f64() * c.x).round().to_u64()
+    let y0 = (i.h.to_f64() * c.y).round().to_u64()
+    let w = std.num.max(std.num.min((i.w.to_f64() * c.w).round().to_u64(), i.w.to_u64() - x0), 1)
+    let h = std.num.max(std.num.min((i.h.to_f64() * c.h).round().to_u64(), i.h.to_u64() - y0), 1)
+    let out: Vec<u8> = Vec.with_capacity(w * h * 4)
+    let n: u64 = 33
+    let cube: Vec<f32> = if e.tone.is_plain() { [] } else { e.tone.cube(n) }
+    for y in 0..h { for x in 0..w {
+        let sx = if e.mirror { x0 + w - 1 - x } else { x0 + x }
+        let k = ((y0 + y) * i.w.to_u64() + sx) * 4
+        if cube.len() == 0 { for j in 0..3u64 { out.push(i.pixels[k + j]) } } else { let (r, g, b) = worn(cube, n, i.pixels[k], i.pixels[k + 1], i.pixels[k + 2]); out.push(r); out.push(g); out.push(b) }
+        out.push(255)
+    } }
+    reel.turned_by(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }, e.turn)
+}
+
+/// One colour through the table, between its eight nearest.
+fn worn(cube: [f32], n: u64, r: u8, g: u8, b: u8) -> (u8, u8, u8) {
+    let k = (n - 1).to_f64() / 255.0
+    let x = r.to_f64() * k
+    let y = g.to_f64() * k
+    let z = b.to_f64() * k
+    let (i, j, l) = (std.num.min(x.to_u64(), n - 2), std.num.min(y.to_u64(), n - 2), std.num.min(z.to_u64(), n - 2))
+    let (fx, fy, fz) = (x - i.to_f64(), y - j.to_f64(), z - l.to_f64())
+    let out: [f64; 3] = [0.0, 0.0, 0.0]
+    for q in 0..8u64 {
+        let (dx, dy, dz) = (q & 1, (q >> 1) & 1, (q >> 2) & 1)
+        let part = (if dx == 1 { fx } else { 1.0 - fx }) * (if dy == 1 { fy } else { 1.0 - fy }) * (if dz == 1 { fz } else { 1.0 - fz })
+        if part <= 0.0 { continue }
+        let at = (((l + dz) * n + j + dy) * n + i + dx) * 4
+        for c in 0..3u64 { out[c] += cube[at + c].to_f64() * part }
+    }
+    ((out[0] * 255.0).round().to_u8(), (out[1] * 255.0).round().to_u8(), (out[2] * 255.0).round().to_u8())
+}

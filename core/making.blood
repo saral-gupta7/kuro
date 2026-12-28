@@ -1,0 +1,337 @@
+/// Making files: what FFmpeg is asked, word for word, and what it says while it works.
+namespace kuro
+
+/// What an open film is, as far as exports and keys need to know.
+pub struct Facts {
+    pub path: str = "", pub dur: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0, pub fps: f64 = 0.0, pub deep: bool = false, pub hdr: bool = false
+    pub codec: str = "", pub kind: str = "", pub rate: u64 = 0, pub size: u64 = 0
+    pub sounds: Vec<Voice> = [], pub words: Vec<Voice> = [], pub chapters: Vec<Mark> = []
+}
+
+/// A sound or a set of subtitles in a file.
+pub struct Voice { pub index: i64, pub name: str = "", pub codec: str = "", pub channels: u64 = 0, pub rate: u64 = 0 }
+pub struct Mark { pub at: f64, pub name: str }
+
+/// How a new file is to be.
+pub struct Wish {
+    pub to: str = ""
+    /// No heavier than this many bytes; 0 is as good as can be.
+    pub limit: u64 = 0
+    /// No taller than this, and no more pictures a second than that.
+    pub tall: u64 = 0
+    pub fps: f64 = 0.0
+    /// Copies the pictures as they are. Quick and without loss, but it can only begin where a picture stands by itself.
+    pub fast: bool = false
+    /// Subtitles go into the picture.
+    pub burn: bool = false
+    pub silent: bool = false
+}
+
+pub const KINDS: [str; 9] = ["mp4", "mov", "mkv", "gif", "m4a", "wav", "flac", "png", "jpg"]
+
+pub fn kind_of(path: str) -> str {
+    let n = path.lower()
+    let at: u64 = 0
+    for i in 0..n.len() { if n.byte(i) == '.' { at = i + 1 } else if n.byte(i) == '/' { at = 0 } }
+    if at == 0 { "" } else { n[at..].clone() }
+}
+
+fn only_sound(kind: str) -> bool { kind == "m4a" || kind == "wav" || kind == "flac" }
+
+/// The number before the last `tail` letters; 0 when it is none.
+fn count_in(t: str, tail: u64) -> f64 { let d: str = t[..t.len() - tail]; std.num.parse_f64(d) ?? 0.0 }
+
+/// Reads what follows `:w`: a name, and in any order <25M, 720p, 30fps, fast, burn, silent.
+pub fn read_wish(text: str) -> Result<Wish, str> {
+    let w = Wish {}
+    let name = ""
+    for t in text.trim().split(" ") {
+        let low = t.lower()
+        if t.is_empty() { continue }
+        if low.starts_with("<") {
+            let .Some(n) = read_size(low[1..]) else { return .Err("“$t” is no size. Try <25M") }
+            w.limit = n
+        } else if low == "fast" { w.fast = true } else if low == "burn" { w.burn = true } else if low == "silent" { w.silent = true }
+        else if low.ends_with("fps") && low.len() > 3 && count_in(low, 3) > 0.0 { w.fps = count_in(low, 3) }
+        else if low.ends_with("p") && low.len() > 1 && count_in(low, 1) >= 16.0 { w.tall = count_in(low, 1).to_u64() }
+        else { if !name.is_empty() { name.push(" ") }; name.push(t) }
+    }
+    w.to = name.clone()
+    if !name.is_empty() {
+        let k = kind_of(name)
+        let known = false
+        for x in KINDS { if x == k { known = true } }
+        if !known { return .Err(if k.is_empty() { "Give the file an ending, such as .mp4" } else { "Kuro can’t write .$k. It writes mp4, mov, mkv, gif, m4a, wav and flac" }) }
+    }
+    if w.fast && (w.limit > 0 || w.tall > 0 || w.fps > 0.0 || w.burn) { return .Err("“fast” copies the film as it is, so it can’t change its size") }
+    .Ok(move w)
+}
+
+fn even(v: f64) -> u64 { std.num.max((v / 2.0).round().to_u64() * 2, 2) }
+
+/// How large the new picture is, after turning, cropping and shrinking.
+pub fn new_size(e: Edit, f: Facts, w: Wish) -> (u64, u64) {
+    let cw = f.w * e.crop.w
+    let ch = f.h * e.crop.h
+    let a = if e.turn % 2 == 1 { ch } else { cw }
+    let b = if e.turn % 2 == 1 { cw } else { ch }
+    let k = 1.0
+    let short = std.f64.min(a, b)
+    // 720p means the shorter side, whichever way the phone was held.
+    if w.tall > 0 && short > w.tall.to_f64() { k = w.tall.to_f64() / short }
+    if w.limit > 0 {
+        let len = std.f64.max(long(e.clips) / e.speed, 0.1)
+        let bits = w.limit.to_f64() * 8.0 / len * 0.9
+        let fps = if w.fps > 0.0 { w.fps } else if f.fps > 0.0 { f.fps } else { 30.0 }
+        // With too few bits for every picture a smaller one looks better.
+        let fits = (bits / fps / 0.045 / (a * b)).sqrt()
+        if fits < k { k = std.f64.max(fits, 0.1) }
+    }
+    (even(a * k), even(b * k))
+}
+
+/// What a job leaves behind, and what FFmpeg is asked to do for it.
+pub struct Recipe { pub line: Vec<str>, pub secs: f64 }
+
+/// Up to this many parts are opened one by one, which finds each at once. More would open too many files.
+const MANY: u64 = 24
+
+/// `cube` and `subs` are files that were written for this; empty is none. `rest` makes what is asked for smaller
+/// when a first try came out too heavy. `sound` is which sound of each file, and `quiet` which files have none.
+/// `dyes` is what to take for granted of the colours of each file, so that a new size doesn't have them taken for others.
+pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, sound: i64, quiet: [bool], dyes: [str], rest: f64) -> Recipe {
+    let kind = kind_of(w.to)
+    let secs = long(e.clips) / e.speed
+    let line: Vec<str> = ["-nostdin", "-hide_banner", "-y", "-loglevel", "error"]
+    let has_sound = !w.silent && kind != "gif" && !(quiet.len() > 0 && quiet[0] && e.clips.len() == 1)
+    if w.fast { return fast(e, files, f, w, move line, secs, sound) }
+    let just_sound = only_sound(kind)
+    let graph = ""
+    let one_file = true
+    for c in e.clips { if c.file != 0 { one_file = false } }
+    let (vw, vh) = new_size(e, f, w)
+    let extra: u64 = 0
+    let voice = if sound >= 0 { "$sound" } else { "a:0" }
+    if e.clips.len() <= MANY || !one_file {
+        for c in e.clips {
+            line.append_move(["-hwaccel", "videotoolbox", "-ss", plain(c.from), "-t", plain(c.len()), "-i", files[c.file].clone()])
+            extra += 1
+        }
+        let n = e.clips.len()
+        for i in 0..n {
+            let c = e.clips[i]
+            if !just_sound {
+                graph.push("[$i:v:0]${dye(dyes, c.file)}setpts=PTS-STARTPTS")
+                if !one_file { graph.push(",scale=${even(f.w)}:${even(f.h)}:force_original_aspect_ratio=decrease,pad=${even(f.w)}:${even(f.h)}:-1:-1,setsar=1,fps=${plain(if f.fps > 0.0 { f.fps } else { 30.0 })},format=${if f.deep { "yuv420p10le" } else { "yuv420p" }}") }
+                graph.push("[v$i];")
+            }
+            if has_sound {
+                let none = c.file < quiet.len() && quiet[c.file]
+                if none { graph.push("aevalsrc=0:c=stereo:s=48000:d=${plain(c.len())}[a$i];") }
+                else { graph.push("[$i:${if c.file == 0 { voice.clone() } else { "a:0" }}]aresample=48000,asetpts=PTS-STARTPTS,apad=whole_dur=${plain(c.len())},atrim=0:${plain(c.len())}[a$i];") }
+            }
+        }
+        for i in 0..n { if !just_sound { graph.push("[v$i]") }; if has_sound { graph.push("[a$i]") } }
+        graph.push("concat=n=$n:v=${if just_sound { "0" } else { "1" }}:a=${if has_sound { "1" } else { "0" }}${if just_sound { "" } else { "[v]" }}${if has_sound { "[a]" } else { "" }}")
+    } else {
+        // All in one go: only what lies in a part passes, and is counted anew.
+        line.append_move(["-hwaccel", "videotoolbox", "-i", files[0].clone()])
+        extra = 1
+        let pass = ""
+        let fps = if f.fps > 0.0 { f.fps } else { 30.0 }
+        for c in e.clips {
+            if !pass.is_empty() { pass.push("+") }
+            // At whole pictures, so that picture and sound lose the same.
+            pass.push("gte(t,${plain((c.from * fps).round() / fps - 0.0005)})*lt(t,${plain((c.to * fps).round() / fps - 0.0005)})")
+        }
+        if !just_sound { graph.push("[0:v:0]${dye(dyes, 0)}fps=${plain(fps)},select='$pass',setpts=N/(${plain(fps)}*TB)[v]") }
+        if has_sound { if !just_sound { graph.push(";") }; graph.push("[0:$voice]aresample=48000,asetnsamples=n=48:p=0,aselect='$pass',asetpts=N/SR/TB[a]") }
+    }
+    if !just_sound {
+        graph.push(";[v]null")
+        if !e.crop.is_all() { graph.push(",crop=w=iw*${plain(e.crop.w)}:h=ih*${plain(e.crop.h)}:x=iw*${plain(e.crop.x)}:y=ih*${plain(e.crop.y)}") }
+        if e.mirror { graph.push(",hflip") }
+        for _ in 0..e.turn { graph.push(",transpose=clock") }
+        graph.push(",scale=$vw:$vh:flags=lanczos,setsar=1")
+        if !cube.is_empty() { graph.push(",lut3d=file='$cube':interp=trilinear") }
+        if e.speed != 1.0 { graph.push(",setpts=PTS/${plain(e.speed)}") }
+        if e.speed != 1.0 && w.fps == 0.0 && f.fps > 0.0 { graph.push(",fps=${plain(f.fps)}") }
+    }
+    let burnt = w.burn && !subs.is_empty() && !just_sound
+    if burnt {
+        // The words come as pictures, one after another, each with how long it stands.
+        line.append_move(["-f", "concat", "-safe", "0", "-i", subs.clone()])
+        graph.push("[w];[$extra:v]scale=$vw:$vh,format=rgba[s];[w][s]overlay=eof_action=pass:format=auto")
+    }
+    if !just_sound {
+        if kind == "gif" {
+            graph.push(",fps=${if w.fps > 0.0 { plain(w.fps) } else { "15" }}")
+            if w.tall == 0 && w.limit == 0 && std.num.max(vw, vh) > 640 { graph.push(",scale=w='if(gt(iw,ih),640,-2)':h='if(gt(iw,ih),-2,640)':flags=lanczos") }
+            if rest < 1.0 { graph.push(",scale=w='trunc(iw*${plain(rest.sqrt())}/2)*2':h=-2:flags=lanczos") }
+            graph.push(",split[x][y];[x]palettegen=stats_mode=diff[p];[y][p]paletteuse=dither=bayer:bayer_scale=4")
+        } else if w.fps > 0.0 { graph.push(",fps=${plain(w.fps)}") }
+        graph.push("[out]")
+    }
+    if has_sound {
+        graph.push(";[a]anull")
+        if e.speed != 1.0 {
+            // One step does no more than twice as fast, or half.
+            let left = e.speed
+            while left > 2.0 { graph.push(",atempo=2.0"); left /= 2.0 }
+            while left < 0.5 { graph.push(",atempo=0.5"); left /= 0.5 }
+            graph.push(",atempo=${plain(left)}")
+        }
+        if e.gain != 1.0 { graph.push(",volume=${plain(e.gain)},alimiter=limit=0.97:level=0") }
+        graph.push("[sound]")
+    }
+    let soft = !subs.is_empty() && !w.burn && (kind == "mp4" || kind == "mov" || kind == "mkv")
+    if soft { line.append_move(["-i", subs.clone()]) }
+    line.append_move(["-filter_complex", graph])
+    if !just_sound { line.append_move(["-map", "[out]"]) }
+    if has_sound { line.append_move(["-map", "[sound]"]) }
+    if soft { line.append_move(["-map", "$extra:s", "-c:s", if kind == "mkv" { "srt" } else { "mov_text" }]) }
+    line.append_move(["-map_metadata", "0", "-map_chapters", if e.clips.len() == 1 && e.clips[0].from < 0.01 && e.speed == 1.0 && (e.clips[0].to - f.dur).abs() < 0.1 { "0" } else { "-1" }])
+    let heard: f64 = if !has_sound { 0.0 } else if w.limit > 0 { clampf(w.limit.to_f64() * 8.0 / secs * 0.12, 32_000.0, 160_000.0) } else { 192_000.0 }
+    if !just_sound && kind != "gif" {
+        let rate = seen_rate(vw, vh, if w.fps > 0.0 { w.fps } else { f.fps }, f.deep)
+        if w.limit > 0 { rate = std.f64.min(rate, std.f64.max((w.limit.to_f64() * 8.0 * 0.955 / secs - heard) * rest, 30_000.0)) }
+        let r = "${rate.to_u64()}"
+        if f.deep { line.append_move(["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]) }
+        else { line.append_move(["-c:v", "h264_videotoolbox", "-profile:v", "high", "-pix_fmt", "yuv420p"]) }
+        line.append_move(["-b:v", r.clone(), "-maxrate", "${(rate * 1.5).to_u64()}", "-bufsize", "${(rate * 2.0).to_u64()}", "-g", "${even(std.f64.max(f.fps, 12.0) * 2.0)}", "-allow_sw", "1"])
+    }
+    if has_sound {
+        match kind {
+            "wav" => line.append_move(["-c:a", "pcm_s24le"])
+            "flac" => line.append_move(["-c:a", "flac"])
+            _ => line.append_move(["-c:a", "aac_at", "-b:a", "${heard.to_u64()}"])
+        }
+    }
+    if kind == "mp4" || kind == "mov" || kind == "m4a" { line.append_move(["-movflags", "+faststart"]) }
+    if kind == "gif" { line.append_move(["-loop", "0"]) }
+    line.push(w.to.clone())
+    Recipe { line: move line, secs }
+}
+
+fn dye(all: [str], i: u64) -> str { if i < all.len() && !all[i].is_empty() { "setparams=${all[i][1..]}," } else { "" } }
+
+/// How many bits a second look as good as the film itself did.
+fn seen_rate(w: u64, h: u64, fps: f64, deep: bool) -> f64 {
+    let f = if fps > 0.0 { fps } else { 30.0 }
+    std.f64.max((w * h).to_f64() * f.pow(0.75) * (if deep { 0.38 } else { 0.42 }), 600_000.0)
+}
+
+fn fast(e: Edit, files: [str], f: Facts, w: Wish, move line: Vec<str>, secs: f64, sound: i64) -> Recipe {
+    let c = if e.clips.len() > 0 { e.clips[0] } else { Clip {} }
+    let kind = kind_of(w.to)
+    line.append_move(["-ss", plain(c.from), "-i", files[c.file].clone(), "-t", plain(c.len())])
+    if !only_sound(kind) { line.append_move(["-map", "0:v:0"]) }
+    if !w.silent { line.append_move(["-map", if sound >= 0 { "0:$sound" } else { "0:a:0?" }]) }
+    line.append_move(["-c", "copy", "-avoid_negative_ts", "make_zero"])
+    // Under its other name the Mac doesn't know it.
+    if f.codec == "hevc" && (kind == "mp4" || kind == "mov") { line.append_move(["-tag:v", "hvc1"]) }
+    if kind == "mp4" || kind == "mov" || kind == "m4a" { line.append_move(["-movflags", "+faststart"]) }
+    line.push(w.to.clone())
+    Recipe { line: move line, secs }
+}
+
+/// The whole film is wanted and nothing about it changes, so that copying it loses nothing.
+pub fn as_it_is(e: Edit, f: Facts, w: Wish) -> bool {
+    let kind = kind_of(w.to)
+    if !cant_be_fast(e).is_empty() || w.burn || w.fps > 0.0 || !(kind == "mp4" || kind == "mov" || kind == "mkv") { return false }
+    if w.tall > 0 && std.f64.min(f.w, f.h) > w.tall.to_f64() || w.limit > 0 && f.size > w.limit { return false }
+    if e.clips[0].from > 0.01 || e.clips[0].to < f.dur - 0.05 { return false }
+    if kind == "mkv" { return true }
+    if f.codec != "h264" && f.codec != "hevc" { return false }
+    for v in f.sounds { if !(v.codec == "aac" || v.codec == "ac3" || v.codec == "eac3" || v.codec == "alac" || v.codec == "mp3") { return false } }
+    true
+}
+
+/// Why a film can't be copied as it is; empty when it can.
+pub fn cant_be_fast(e: Edit) -> str {
+    if e.clips.len() != 1 { return "“fast” copies one part. This film has ${e.clips.len()}" }
+    if e.changes_picture() || e.speed != 1.0 || e.gain != 1.0 { return "“fast” copies the film as it is, and this one was changed" }
+    ""
+}
+
+/// Looks for places where the picture changes at once. It says so on lines of its own.
+/// Up to a certain size many cores are several times faster at it than the chip, which only has to keep up with the film.
+pub fn scenes_line(path: str, large: bool) -> Vec<str> {
+    if !large { return ["-nostdin", "-hide_banner", "-skip_loop_filter", "all", "-i", path.clone(), "-an", "-sn", "-vf", "scale=192:-2:flags=fast_bilinear,select='gt(scene,0.28)',showinfo", "-f", "null", "-"] }
+    ["-nostdin", "-hide_banner", "-hwaccel", "videotoolbox", "-i", path.clone(), "-an", "-sn", "-vf", "scale=192:-2:flags=fast_bilinear,select='gt(scene,0.28)',showinfo", "-f", "null", "-"]
+}
+pub fn silence_line(path: str, sound: i64) -> Vec<str> {
+    ["-nostdin", "-hide_banner", "-i", path.clone(), "-map", if sound >= 0 { "0:$sound" } else { "0:a:0" }, "-af", "silencedetect=n=-38dB:d=0.7", "-f", "null", "-"]
+}
+pub fn loudness_line(path: str, sound: i64) -> Vec<str> {
+    ["-nostdin", "-hide_banner", "-i", path.clone(), "-map", if sound >= 0 { "0:$sound" } else { "0:a:0" }, "-af", "ebur128=peak=sample", "-f", "null", "-"]
+}
+pub fn words_line(path: str, index: i64, to: str) -> Vec<str> { ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", path.clone(), "-map", "0:$index", "-c:s", "srt", "-f", "srt", to.clone()] }
+
+/// The number after `name` in a line, or nothing.
+fn after(l: str, name: str) -> Option<f64> {
+    let i = l.find(name) ?? l.len()
+    if i == l.len() { return .None }
+    let rest = l[i + name.len()..].trim()
+    let end: u64 = 0
+    while end < rest.len() && (rest.byte(end) >= '0' && rest.byte(end) <= '9' || rest.byte(end) == '.' || rest.byte(end) == '-') { end += 1 }
+    if end == 0 { .None } else { (try std.num.parse_f64(rest[..end])).ok() }
+}
+
+pub fn read_scenes(said: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for l in said.split("\n") {
+        if l.contains("showinfo") { if after(l, "pts_time:") is .Some(t) {
+            // Two in half a second are one: a flash, or a fade.
+            if t > 0.3 && (out.len() == 0 || t - out[out.len() - 1] > 0.5) { out.push(t) }
+        } }
+    }
+    out
+}
+
+pub fn read_silence(said: str, dur: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    let from = -1.0
+    for l in said.split("\n") {
+        if after(l, "silence_start:") is .Some(t) { from = std.f64.max(t, 0.0) }
+        if after(l, "silence_end:") is .Some(t) { if from >= 0.0 { out.push((from, t)) }; from = -1.0 }
+    }
+    if from >= 0.0 && dur > from { out.push((from, dur)) }
+    out
+}
+
+/// How loud a film is on the whole, as broadcasters count it, and how loud its loudest moment is.
+pub fn read_loudness(said: str) -> Option<(f64, f64)> {
+    let whole: Option<f64> = .None
+    let peak = 0.0
+    for l in said.split("\n") {
+        // The last one counts: those before are said on the way.
+        if after(l, " I:") is .Some(v) { whole = .Some(v) }
+        if after(l, "Peak:") is .Some(v) { peak = v }
+    }
+    if whole is .Some(v) { if v > -69.0 { .Some((v, peak)) } else { .None } } else { .None }
+}
+
+/// How much louder a film has to be for speech to be well heard. Never so much that its peaks break badly.
+pub fn level(whole: f64, peak: f64) -> f64 {
+    let up = clampf(-16.0 - whole, -20.0, 20.0)
+    let room = 0.0 - peak + 6.0
+    10.0f64.pow(std.f64.min(up, std.f64.max(room, 0.0)) / 20.0)
+}
+
+/// How far a job is, from 0 to 1, by what `-progress` has written so far.
+pub fn progress(said: str, secs: f64) -> f64 {
+    let at = 0.0
+    for l in said.split("\n") { if l.starts_with("out_time_us=") { at = (std.num.parse_f64(l[12..]) ?? 0.0) / 1e6 } }
+    if secs > 0.0 { clampf(at / secs, 0.0, 1.0) } else { 0.0 }
+}
+
+/// A name that isn't taken yet: `clip.mp4`, `clip 2.mp4` and so on. `taken` says which are.
+pub fn free_name(want: str, taken: str -> bool) -> str {
+    if !taken(want) { return want.clone() }
+    let kind = kind_of(want)
+    let stem = if kind.is_empty() { want.clone() } else { want[..want.len() - kind.len() - 1].clone() }
+    let dot = if kind.is_empty() { "" } else { ".$kind" }
+    for n in 2..9999u64 { let t = "$stem $n$dot"; if !taken(t) { return t } }
+    want.clone()
+}

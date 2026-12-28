@@ -1,0 +1,21 @@
+namespace reel
+
+test "words are drawn into a picture, and read out of it again" {
+    provide { Mac } {
+        let i = words_drawn("Winter ends today\nand the river moves", 1280, 720, 48.0)
+        let on: u64 = 0
+        let top: u64 = 720
+        for y in 0..720u64 { for x in 0..1280u64 { if i.pixels[(y * 1280 + x) * 4 + 3] > 200 { on += 1; top = std.num.min(top, y) } } }
+        // At the bottom, and nowhere else.
+        assert on > 5000 && top > 500 && top < 680
+        // On grey, as in a film.
+        for k in 0..1280u64 * 720 {
+            let a = i.pixels[k * 4 + 3].to_u64()
+            for c in 0..3u64 { i.pixels[k * 4 + c] = ((i.pixels[k * 4 + c].to_u64() * a + 120 * (255 - a)) / 255).to_u8() }
+            i.pixels[k * 4 + 3] = 255
+        }
+        let said = words_in(i)
+        assert said.contains("Winter ends today") && said.contains("river moves")
+        assert words_drawn("", 64, 64, 10.0).pixels[3] == 0
+    }
+}

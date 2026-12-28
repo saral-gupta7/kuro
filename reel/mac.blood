@@ -1,0 +1,117 @@
+/// The Mac's words, as plain numbers: 0 is nothing, and asking nothing is harmless.
+namespace reel
+
+/// A moment, as the Mac counts them.
+@derive(Copy)
+@repr(C)
+pub struct Moment { value: i64, scale: i32, flags: u32, epoch: i64 }
+
+/// Something of theirs, for the one call that takes a fraction.
+@derive(Copy)
+@repr(transparent)
+pub struct Thing { priv raw: u64 }
+
+/// `objc_msgSend` takes and gives whole numbers only here; see Atelier's `sight.Mac`.
+pub shareable extern service Mac {
+    fn give_back(zone: u64, goal: u64) -> u64 = "malloc_zone_pressure_relief";
+    fn name(t: std.ffi.CStr) -> u64 = "sel_registerName";
+    fn kind(t: std.ffi.CStr) -> u64 = "objc_getClass";
+    fn hold() -> u64 = "objc_autoreleasePoolPush";
+    fn free(p: u64) = "objc_autoreleasePoolPop";
+    fn ask(o: u64, m: u64) -> u64 = "objc_msgSend";
+    fn one(o: u64, m: u64, a: u64) -> u64 = "objc_msgSend";
+    fn two(o: u64, m: u64, a: u64, b: u64) -> u64 = "objc_msgSend";
+    fn three(o: u64, m: u64, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend";
+    fn bytes(o: u64, m: u64, b: [u8], how: u64) -> u64 = "objc_msgSend";
+    fn floats(o: u64, m: u64, @ptr b: [f32], n: u64) -> u64 = "objc_msgSend";
+    fn boxed(o: u64, m: u64, @ptr b: [f64], kind: std.ffi.CStr) -> u64 = "objc_msgSend";
+    fn take(o: u64, m: u64, @ptr mut into: [u8], n: u64) = "objc_msgSend";
+    fn take_real(o: u64, m: u64, @ptr mut into: [f64], n: u64) = "objc_msgSend";
+    @objc("setRate:time:") fn go(o: Thing, rate: f32, move at: Moment);
+
+    fn keep(o: u64) -> u64 = "CFRetain";
+    fn drop(o: u64) = "CFRelease";
+    fn number_of(from: u64, sort: u64, @ptr v: [f64]) -> u64 = "CFNumberCreate";
+    fn number_in(o: u64, sort: u64, @ptr mut into: [f64]) -> u8 = "CFNumberGetValue";
+
+    fn when(clock: u64) -> Moment = "CMTimebaseGetTime";
+    fn pace(clock: u64) -> f64 = "CMTimebaseGetRate";
+    fn shape(from: u64, pix: u64, @ptr mut out: [u64]) -> i32 = "CMVideoFormatDescriptionCreateForImageBuffer";
+    fn fits(shape: u64, pix: u64) -> u8 = "CMVideoFormatDescriptionMatchesImageBuffer";
+    fn seen(from: u64, pix: u64, shape: u64, @ptr timing: [Moment], @ptr mut out: [u64]) -> i32 = "CMSampleBufferCreateReadyWithImageBuffer";
+    fn marks(sample: u64, make: u8) -> u64 = "CMSampleBufferGetSampleAttachmentsArray";
+    fn sound(from: u64, @ptr basic: [u64], ln: u64, l: u64, cn: u64, c: u64, ext: u64, @ptr mut out: [u64]) -> i32 = "CMAudioFormatDescriptionCreate";
+    fn block(from: u64, mem: u64, n: u64, from2: u64, src: u64, off: u64, n2: u64, flags: u32, @ptr mut out: [u64]) -> i32 = "CMBlockBufferCreateWithMemoryBlock";
+    fn fill(@ptr from: [f32], block: u64, off: u64, n: u64) -> i32 = "CMBlockBufferReplaceDataBytes";
+    fn heard(from: u64, data: u64, shape: u64, n: i64, move at: Moment, packets: u64, @ptr mut out: [u64]) -> i32 = "CMAudioSampleBufferCreateReadyWithPacketDescriptions";
+
+    fn pool(from: u64, how: u64, what: u64, @ptr mut out: [u64]) -> i32 = "CVPixelBufferPoolCreate";
+    fn pooled(from: u64, pool: u64, @ptr mut out: [u64]) -> i32 = "CVPixelBufferPoolCreatePixelBuffer";
+    fn lock(b: u64, how: u64) -> i32 = "CVPixelBufferLockBaseAddress";
+    fn unlock(b: u64, how: u64) -> i32 = "CVPixelBufferUnlockBaseAddress";
+    fn base(b: u64) -> u64 = "CVPixelBufferGetBaseAddress";
+    fn row(b: u64) -> u64 = "CVPixelBufferGetBytesPerRow";
+    fn sort(b: u64) -> u32 = "CVPixelBufferGetPixelFormatType";
+    fn plane(b: u64, i: u64) -> u64 = "CVPixelBufferGetBaseAddressOfPlane";
+    fn plane_row(b: u64, i: u64) -> u64 = "CVPixelBufferGetBytesPerRowOfPlane";
+    fn wide(b: u64) -> u64 = "CVPixelBufferGetWidth";
+    fn tall(b: u64) -> u64 = "CVPixelBufferGetHeight";
+    fn plane_wide(b: u64, i: u64) -> u64 = "CVPixelBufferGetWidthOfPlane";
+    fn plane_tall(b: u64, i: u64) -> u64 = "CVPixelBufferGetHeightOfPlane";
+    fn tint(space: u64, @ptr c: [f64]) -> u64 = "CGColorCreate";
+    fn dye(from: u64, to: u64) = "CVBufferPropagateAttachments";
+    fn drawn(b: u64, how: u64, @ptr mut out: [u64]) -> i32 = "VTCreateCGImageFromCVPixelBuffer";
+    fn unhold(img: u64) = "CGImageRelease";
+    fn space_in(b: u64) -> u64 = "CVImageBufferGetColorSpace";
+    fn space(name: u64) -> u64 = "CGColorSpaceCreateWithName";
+    fn canvas(@ptr mut into: [u8], w: u64, h: u64, bits: u64, row: u64, space: u64, how: u32) -> u64 = "CGBitmapContextCreate";
+    fn shot(ctx: u64) -> u64 = "CGBitmapContextCreateImage";
+    fn lay(ctx: u64, x: f64, y: f64, w: f64, h: f64, img: u64) = "CGContextDrawImage";
+    fn push(ctx: u64) = "CGContextSaveGState";
+    fn pop(ctx: u64) = "CGContextRestoreGState";
+    fn move_by(ctx: u64, x: f64, y: f64) = "CGContextTranslateCTM";
+    fn sized(descriptor: u64, size: f64, matrix: u64) -> u64 = "CTFontCreateWithFontDescriptor";
+    fn setter(said: u64) -> u64 = "CTFramesetterCreateWithAttributedString";
+    fn suggest(setter: u64, move part: Run, how: u64, move room: Size, fits: u64) -> Size = "CTFramesetterSuggestFrameSizeWithConstraints";
+}
+
+const DOUBLE: u64 = 13
+
+/// A string of theirs, from one of ours.
+fn theirs(t: str) -> u64 needs { Mac } { Mac.ask(Mac.bytes(Mac.ask(Mac.kind(c"NSString"), Mac.name(c"alloc")), Mac.name(c"initWithBytes:length:encoding:"), t, 4), Mac.name(c"autorelease")) }
+
+/// And one of ours, from anything of theirs that can say what it is.
+fn ours(o: u64) -> str needs { Mac } {
+    if o == 0 { return "" }
+    let data = Mac.one(Mac.ask(o, Mac.name(c"description")), Mac.name(c"dataUsingEncoding:"), 4)
+    let n = Mac.ask(data, Mac.name(c"length"))
+    if n == 0 { return "" }
+    let out: Vec<u8> = Vec.filled(n, 0)
+    Mac.take(data, Mac.name(c"getBytes:length:"), mut out, n)
+    std.text.from_utf8_lossy(out)
+}
+
+fn number(v: f64) -> u64 needs { Mac } { let one: [f64; 1] = [v]; Mac.ask(Mac.number_of(0, DOUBLE, one), Mac.name(c"autorelease")) }
+fn whole(v: u64) -> u64 needs { Mac } { Mac.one(Mac.kind(c"NSNumber"), Mac.name(c"numberWithInt:"), v) }
+fn table() -> u64 needs { Mac } { Mac.ask(Mac.kind(c"NSMutableDictionary"), Mac.name(c"dictionary")) }
+fn put(d: u64, name: str, v: u64) needs { Mac } { if v != 0 { let _ = Mac.two(d, Mac.name(c"setObject:forKey:"), v, theirs(name)) } }
+
+/// Sets what they call `name` on something. Fractions, sizes and places can only go this way.
+fn give(o: u64, name: str, v: u64) needs { Mac } { let _ = Mac.two(o, Mac.name(c"setValue:forKeyPath:"), v, theirs(name)) }
+
+fn rect(x: f64, y: f64, w: f64, h: f64) -> u64 needs { Mac } {
+    let r: [f64; 4] = [x, y, w, h]
+    Mac.boxed(Mac.kind(c"NSValue"), Mac.name(c"valueWithBytes:objCType:"), r, c"{CGRect={CGPoint=dd}{CGSize=dd}}")
+}
+
+fn spot(x: f64, y: f64) -> u64 needs { Mac } {
+    let r: [f64; 2] = [x, y]
+    Mac.boxed(Mac.kind(c"NSValue"), Mac.name(c"valueWithBytes:objCType:"), r, c"{CGPoint=dd}")
+}
+
+/// How finely time is counted: this goes evenly into every usual frame rate and most sample rates.
+const TICKS: i32 = 90_000
+
+fn moment(s: f64) -> Moment { Moment { value: (s * TICKS.to_f64()).round().to_i64(), scale: TICKS, flags: 1, epoch: 0 } }
+fn never() -> Moment { Moment { value: 0, scale: 0, flags: 0, epoch: 0 } }
+fn Moment.secs(m: Moment) -> f64 { if m.scale == 0 { 0.0 } else { m.value.to_f64() / m.scale.to_f64() } }

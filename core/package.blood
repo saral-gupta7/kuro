@@ -1,0 +1,5 @@
+/// Everything Kuro does that is not a window: keys, cuts, colours, words and commands.
+Package {
+    name: "kuro"
+    deps: [ Dep { name: "image", source: .Blood }, Dep { name: "fuzzy", source: .Blood } ]
+}

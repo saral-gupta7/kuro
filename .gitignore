@@ -1,0 +1,7 @@
+.blood/
+out/
+dist/
+.DS_Store
+# FFmpeg, as scripts/ffmpeg.sh builds it.
+/vendor/
+/reel/vendor/

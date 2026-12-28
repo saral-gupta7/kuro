@@ -1,0 +1,945 @@
+/// What stands round the film while one works on it, what opens over it, the library, and the first steps.
+namespace kuroapp
+
+/// How far a panel's words stay from its sides, and how tall its first line is.
+const INSET: f64 = 16.0
+const TITLE: f64 = 48.0
+const SLIDER_ROW: f64 = 44.0
+
+fn Face.board(mut f: Face, at: Box4) {
+    let th = f.th()
+    f.fill(at, Fill { tint: th.panel, corner: 14.0, edge: .Some(kuro.mix(th.panel, th.text, 0.12)), lift: 1.0 })
+}
+
+/// Blurs everything under a card, so that the card is all there is to look at. Over a film the Mac's own glass does it.
+fn Face.shade(mut f: Face) {
+    let th = f.th()
+    let glass = !f.still && !f.libraried()
+    f.fill(box(0.0, 0.0, f.w, f.h), Fill { tint: th.ground, alpha: if th.light { 0.45 } else { 0.5 }, frost: if glass { 0.0 } else { 1.0 } })
+    f.zone(box(0.0, 0.0, f.w, f.h), .Outside)
+}
+
+fn Face.hair(mut f: Face, x: f64, y: f64, w: f64) { let th = f.th(); f.fill(box(x, y, w, 1.0), Fill { tint: kuro.mix(th.panel, th.text, 0.09) }) }
+
+/// A button that ends at `right`. Says where it starts.
+fn Face.button(mut f: Face, sh: ui.Window, right: f64, y: f64, t: str, main: bool, hit: Hit) -> f64 needs { ui.WindowHost } {
+    let th = f.th()
+    let on = if f.layer > 0 { th.panel } else { th.ground }
+    let n = wide(sh, t, 12.5, BOLD)
+    let b = box(right - n - 30.0, y - 16.0, n + 30.0, 32.0)
+    let over = f.hover(b)
+    let ground = if main { if over { kuro.mix(th.accent, 0xffffff, 0.16) } else { th.accent } } else { kuro.mix(on, th.text, if over { 0.15 } else { 0.08 }) }
+    f.fill(b, Fill { tint: ground, corner: 9.0 })
+    let _ = f.words(sh, b.x + 15.0, y, 300.0, t, 12.5, BOLD, if !main { th.strong } else { ink_on(th.accent) })
+    f.zone(b, hit)
+    b.x
+}
+
+// ---------------------------------------------------------------- the decks
+
+/// The ground of a deck, `tall` high, over the bar at the foot.
+fn Face.deck(mut f: Face, tall: f64) -> Box4 {
+    let th = f.th()
+    let on = f.bar_tint()
+    let at = box(0.0, f.h - FOOT - tall, f.w, tall)
+    f.fill(at, f.bar())
+    f.fill(box(0.0, at.y, f.w, 1.0), Fill { tint: kuro.mix(on, th.text, 0.09) })
+    f.zone(at, .Card)
+    at
+}
+
+/// Where the strip is while one cuts.
+pub fn Face.strip(f: Face) -> Box4 { box(16.0, f.h - FOOT - DECK_EDIT + 13.0, std.f64.max(f.w - 32.0, 40.0), 56.0) }
+
+fn Face.edit_deck(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let on = f.bar_tint()
+    let _ = f.deck(DECK_EDIT)
+    let at = f.strip()
+    let tall = at.h
+    f.fill(at, Fill { tint: kuro.mix(on, th.text, 0.06), corner: 8.0 })
+    let span = std.f64.max(f.s.strip_b - f.s.strip_a, 0.1)
+    let (fw, fh) = seen_size(f.s.facts, kuro.Edit {})
+    let tw = if fw > 0.0 { kuro.clampf(tall * fw / fh, 32.0, 140.0) } else { 120.0 }
+    let n = (at.w / tw).ceil().to_u64()
+    let a = kuro.clampf(at.x + (f.s.sel_a - f.s.strip_a) / span * at.w, at.x, at.x + at.w)
+    let b = kuro.clampf(at.x + (f.s.sel_b - f.s.strip_a) / span * at.w, at.x, at.x + at.w)
+    // Fine steps, so that near pictures differ; the pictures are those the film can show at once.
+    let step = std.f64.max((span / n.to_f64() * 2.0).round() / 2.0, 0.5)
+    for i in 0..n {
+        let x = at.x + i.to_f64() * tw
+        let w = std.f64.min(tw, at.x + at.w - x)
+        let t = f.s.strip_a + (i.to_f64() + 0.5) * tw / at.w * span
+        if t < f.s.dur() { f.moment(t, step, box(x, at.y, w, tall), if i == 0 || i + 1 == n { 7.0 } else { 0.0 }, 1.0) }
+    }
+    // What isn't chosen steps back.
+    if a > at.x { f.fill(box(at.x, at.y, a - at.x, tall), Fill { tint: on, alpha: if th.light { 0.55 } else { 0.66 } }) }
+    if b < at.x + at.w { f.fill(box(b, at.y, at.x + at.w - b, tall), Fill { tint: on, alpha: if th.light { 0.55 } else { 0.66 } }) }
+    for t in f.s.bounds() { if t > f.s.strip_a + 0.01 && t < f.s.strip_b - 0.01 { f.fill(box((at.x + (t - f.s.strip_a) / span * at.w).round() - 0.5, at.y, 1.5, tall), Fill { tint: on }) } }
+    if b - a > 1.0 {
+        f.fill(box(a, at.y - 2.0, std.f64.max(b - a, 8.0), tall + 4.0), Fill { alpha: 0.0, corner: 9.0, edge: .Some(th.accent), edge_w: 2.5 })
+        // Two handles to pull it by.
+        if b - a > 26.0 { for x in [a, b - 9.0] {
+            f.fill(box(x, at.y + 12.0, 9.0, tall - 24.0), Fill { tint: th.accent, corner: 3.0 })
+            f.fill(box(x + 4.0, at.y + tall * 0.5 - 6.0, 1.0, 12.0), Fill { tint: ink_on(th.accent), alpha: 0.6 })
+        } }
+        let t = kuro.lasting(f.s.sel_b - f.s.sel_a)
+        let tn = wide(sh, t, 11.0, MEDIUM)
+        if b - a > tn + 50.0 { f.fill(box(a + 14.0, at.y + tall - 23.0, tn + 12.0, 17.0), Fill { tint: 0x0b0c10, alpha: 0.66, corner: 5.0 }); let _ = f.words(sh, a + 20.0, at.y + tall - 14.5, tn + 3.0, t, 11.0, MEDIUM, 0xffffff) }
+    }
+    if f.s.now >= f.s.strip_a && f.s.now <= f.s.strip_b { f.head_line(at.x + (f.s.now - f.s.strip_a) / span * at.w, at.y - 5.0, tall + 10.0) }
+    f.zone(box(at.x - 6.0, at.y - 4.0, at.w + 12.0, tall + 8.0), .Strip)
+}
+
+/// Where the film is, over small pictures.
+fn Face.head_line(mut f: Face, x: f64, y: f64, h: f64) {
+    let th = f.th()
+    f.fill(box(x.round() - 2.0, y, 4.0, h), Fill { tint: 0, alpha: 0.35, corner: 2.0 })
+    f.fill(box(x.round() - 1.0, y, 2.0, h), Fill { tint: if th.light { 0xffffff } else { th.strong }, corner: 1.0 })
+}
+
+/// Where the strip is that goes by under the line in the middle.
+pub fn Face.fine_strip(f: Face) -> Box4 { let y = f.h - FOOT - f.fine_tall(); if f.fine_tall() < 100.0 { box(0.0, y + 34.0, f.w, 50.0) } else { box(0.0, y + 46.0, f.w, 92.0) } }
+
+fn Face.fine_deck(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let on = f.bar_tint()
+    let d = f.deck(f.fine_tall())
+    let low = f.fine_tall() < 100.0
+    let mid = d.y + (if low { 17.0 } else { 24.0 })
+    // The time to the picture, and which picture that is.
+    let x = 16.0
+    x += f.words(sh, x, mid, 300.0, f.s.timecode(f.s.now), if low { 15.0 } else { 20.0 }, MONO, th.strong) + 16.0
+    let framed = f.s.facts.w > 0.0 && f.s.facts.fps > 0.0
+    if framed && f.w > 560.0 {
+        x += f.words(sh, x, mid + 0.5, 200.0, "Picture", 12.0, SANS, kuro.mix(on, th.text, 0.6)) + 5.0
+        x += f.words(sh, x, mid + 0.5, 120.0, grouped(f.s.picture_no(f.s.now)), 12.0, MEDIUM, th.strong) + 5.0
+        x += f.words(sh, x, mid + 0.5, 140.0, "of ${grouped(f.s.pictures())}", 12.0, SANS, kuro.mix(on, th.text, 0.6)) + 18.0
+    }
+    // How large a step is.
+    let end = f.w - 14.0
+    let all = kuro.STRIDES.len()
+    let ws: Vec<f64> = []
+    let tw = 0.0f64
+    for i in 0..all { let q = wide(sh, f.s.stride_name(i), 11.5, MEDIUM) + 18.0; ws.push(q); tw += q }
+    if x + tw + 40.0 < end {
+        let sx = end - tw
+        f.fill(box(sx - 3.0, mid - 14.0, tw + 6.0, 28.0), Fill { tint: kuro.mix(on, th.text, 0.045), corner: 9.0, edge: .Some(kuro.mix(on, th.text, 0.075)) })
+        let at = sx
+        for i in 0..all { if i == f.s.stride { f.slide_fill("stride", box(at, mid - 11.0, ws[i], 22.0), Fill { tint: th.accent, corner: 6.5 }) }; at += ws[i] }
+        at = sx
+        for i in 0..all {
+            let b = box(at, mid - 11.0, ws[i], 22.0)
+            let here = i == f.s.stride
+            f.words_mid(sh, at + ws[i] * 0.5, mid, ws[i], f.s.stride_name(i), 11.5, MEDIUM, if here { ink_on(th.accent) } else if f.hover(b) { th.strong } else { kuro.mix(on, th.text, 0.72) })
+            f.zone(b, .Stride(i))
+            at += ws[i]
+        }
+        end = sx - 18.0
+    } else {
+        let t = f.s.stride_name(f.s.stride)
+        let n = wide(sh, t, 11.5, MEDIUM) + 18.0
+        f.fill(box(end - n, mid - 11.0, n, 22.0), Fill { tint: th.accent, corner: 6.5 })
+        f.words_mid(sh, end - n * 0.5, mid, n, t, 11.5, MEDIUM, ink_on(th.accent))
+        f.zone(box(end - n, mid - 11.0, n, 22.0), .Stride((f.s.stride + 1) % all))
+        end -= n + 18.0
+    }
+    // The stretch that is marked.
+    let say = if f.s.fine_part() is .Some((a, b)) { "${if b - a < 60.0 { "${kuro.plain(((b - a) * 1000.0).round() / 1000.0)} s" } else { kuro.stamp(b - a, ".") }} marked" } else if f.s.fine_a >= 0.0 { "From ${f.s.timecode(f.s.fine_a)}" } else { "" }
+    if !say.is_empty() && end - x > wide(sh, say, 12.0, MEDIUM) + 20.0 { f.fill(box(x, mid - 3.0, 6.0, 6.0), Fill { tint: th.warm, corner: 3.0 }); let _ = f.words(sh, x + 13.0, mid + 0.5, end - x, say, 12.0, MEDIUM, th.strong) }
+
+    // The film goes by, and the line stays.
+    let at = f.fine_strip()
+    let span = std.f64.max(if f.still || f.fine_wide <= 0.0 { f.s.fine_span } else { f.fine_wide }, 0.001)
+    let px = f.w / span
+    let cx = (f.w * 0.5).round()
+    let unit = if framed { f.s.frame() } else { 0.001 }
+    let now = if f.still { f.s.now } else { f.fine_at }
+    let dur = f.s.dur()
+    let ruler = 24.0
+    let py = at.y + ruler
+    let ph = at.h - ruler
+    let left = std.f64.max(cx - now * px, 0.0)
+    let right = std.f64.min(cx + (dur - now) * px, f.w)
+    f.fill(box(left, py, std.f64.max(right - left, 1.0), ph), Fill { tint: kuro.mix(on, th.text, 0.07) })
+    if framed {
+        let (fw, fh) = seen_size(f.s.facts, kuro.Edit {})
+        let one = unit * px
+        let want = kuro.clampf(ph * fw / std.f64.max(fh, 1.0), 40.0, 130.0)
+        let m = std.num.max((want / one).ceil().to_u64(), 1)
+        let first = std.f64.max(now - cx / px, 0.0)
+        let k = (first / unit / m.to_f64()).floor().to_u64()
+        let last = f.s.pictures()
+        while k * m < last {
+            let tx = cx + ((k * m).to_f64() * unit - now) * px
+            if tx > f.w { break }
+            let w = std.f64.min(one * m.to_f64(), right - tx)
+            // One that comes in at the left is cut there, not squeezed.
+            let b = box(tx, py, w - 1.0, ph)
+            if b.x + b.w > 0.0 && b.w > 1.0 { if m <= 15 { f.picture(f.s.time_of(k * m + 1), m, b, 0.0) } else { f.moment(((k * m).to_f64() + m.to_f64() * 0.5) * unit, std.f64.max((unit * m.to_f64()).ceil(), f.apart()), b, 0.0, 1.0) } }
+            k += 1
+        }
+    }
+    // Marks on the ruler, close enough to tell and far enough apart to read.
+    let per: u64 = if framed { std.num.max(f.s.facts.fps.round().to_u64(), 1) } else { 1000 }
+    let ways: Vec<u64> = if framed { [1, 5, per / 2, per, per * 5, per * 10, per * 30, per * 60, per * 300, per * 600, per * 1800, per * 3600] } else { [1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 30000, 60000, 300000, 600000, 1800000, 3600000] }
+    let small = ways[ways.len() - 1]
+    let large = small
+    for i in 0..ways.len() { let q = ways[ways.len() - 1 - i]; if q > 0 { let far = q.to_f64() * unit * px; if far >= 7.0 { small = q }; if far >= 92.0 { large = q } } }
+    if large % std.num.max(small, 1) != 0 { small = std.num.max(large / 5, 1) }
+    let k = (std.f64.max(now - cx / px, 0.0) / unit / small.to_f64()).floor().to_u64() * small
+    while k.to_f64() * unit <= dur + 0.0005 {
+        let tx = cx + (k.to_f64() * unit - now) * px
+        if tx > f.w + 40.0 { break }
+        let main = k % large == 0
+        f.fill(box(tx.round() - 0.5, py - (if main { 9.0 } else { 5.0 }), 1.0, if main { 7.0 } else { 3.0 }), Fill { tint: kuro.mix(on, th.text, if main { 0.6 } else { 0.28 }) })
+        if main && tx > 6.0 {
+            let t = f.s.timecode(k.to_f64() * unit + unit * 0.5)
+            if t.starts_with("0:") { t = t[2..].clone() }
+            if large >= per && t.len() > 3 { t = if framed { t[..t.len() - 3].clone() } else { t[..t.len() - 4].clone() } }
+            // Not where the line in the middle would go through it.
+            f.words_mid(sh, tx, at.y + 6.0, 90.0, t, 10.5, MONO, kuro.mix(on, th.text, 0.6))
+        }
+        k += small
+    }
+    // What is marked, on the pictures and over them.
+    let a = if f.s.fine_a >= 0.0 { kuro.clampf(cx + (f.s.fine_a - now) * px, 0.0, f.w) } else { -1.0 }
+    let b = if f.s.fine_b >= 0.0 { kuro.clampf(cx + (f.s.fine_b - now) * px, 0.0, f.w) } else { -1.0 }
+    if f.s.fine_part() is .Some(_) { if b > a {
+        f.fill(box(a, py, b - a, ph), Fill { tint: th.warm, alpha: 0.13 })
+        f.fill(box(a, py - 2.0, b - a, 2.0), Fill { tint: th.warm })
+        f.fill(box(a, py + ph, b - a, 2.0), Fill { tint: th.warm })
+    } }
+    for e in [a, b] { if e > 0.0 && e < f.w { f.fill(box(e - 1.0, py - 6.0, 2.0, ph + 8.0), Fill { tint: th.warm, corner: 1.0 }) } }
+    // The picture that is seen now, and the line.
+    if framed { let n0 = (f.s.picture_no(f.s.now) - 1).to_f64() * unit; let w = unit * px; if w > 5.0 { f.fill(box(cx + (n0 - now) * px, py - 2.0, w, ph + 4.0), Fill { alpha: 0.0, corner: 4.0, edge: .Some(th.accent), edge_w: 2.0 }) } }
+    f.fill(box(cx - 1.0, py - 10.0, 2.0, ph + 14.0), Fill { tint: th.accent, corner: 1.0 })
+    f.fill(box(cx - 4.0, py - 14.0, 8.0, 8.0), Fill { tint: th.accent, corner: 4.0, lift: 0.2 })
+    f.zone(at, .Fine)
+}
+
+/// 11,136.
+fn grouped(n: u64) -> str { if n < 1000 { "$n" } else { let r = n % 1000; "${grouped(n / 1000)},${if r < 10 { "00$r" } else if r < 100 { "0$r" } else { "$r" }}" } }
+
+// ---------------------------------------------------------------- light and colour
+
+/// Where a slider's line starts, and how long it is.
+pub fn Face.track(f: Face) -> (f64, f64) { let w = f.side_wide(); (f.w - w + INSET + 1.0, w - INSET * 2.0 - 2.0) }
+
+fn Face.panel(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let on = f.bar_tint()
+    let w = f.side_wide()
+    let at = box(f.w - w, HEAD, w, f.h - HEAD - FOOT)
+    f.fill(at, f.bar())
+    f.fill(box(at.x, at.y, 1.0, at.h), Fill { tint: kuro.mix(on, th.text, 0.09) })
+    f.zone(at, .Card)
+    let _ = f.words(sh, at.x + INSET, at.y + 25.0, w - 70.0, "Light and colour", 13.5, BOLD, th.strong)
+    let _ = f.button_icon(mut sh, box(at.x + w - 40.0, at.y + 11.0, 28.0, 28.0), "close", false, .Key(kuro.ESC))
+    let y = at.y + TITLE
+    let row = if at.h < 430.0 { 36.0 } else { SLIDER_ROW }
+    let (bx, bw) = f.track()
+    for i in 0..kuro.SLIDERS.len() {
+        let v = f.s.edit.tone.get(i)
+        let mid = y + row * 0.5
+        y += row
+        let here = i == f.s.slider
+        let line = box(at.x + 9.0, mid - row * 0.5 + 1.0, w - 18.0, row - 2.0)
+        if here { f.slide_fill("slider", line, Fill { tint: kuro.mix(on, th.text, 0.08), corner: 9.0 }) } else if f.hover(line) { f.fill(line, Fill { tint: kuro.mix(on, th.text, 0.04), corner: 9.0 }) }
+        let _ = f.words(sh, at.x + INSET, mid - 8.0, 160.0, kuro.SLIDERS[i], 12.5, if here { MEDIUM } else { SANS }, if here { th.strong } else { kuro.mix(on, th.text, 0.85) })
+        let t = if v > 0 { "+$v" } else if v < 0 { "−${0 - v}" } else { "0" }
+        let face = if v != 0 { MEDIUM } else { SANS }
+        let _ = f.words_end(sh, at.x + w - INSET, mid - 8.0, 60.0, t, 12.0, face, if v != 0 { th.accent } else { kuro.mix(on, th.text, 0.55) })
+        // A fine line that fills from where nothing changes.
+        let ly = mid + 10.0
+        let part = (v + 100).to_f64() / 200.0
+        f.fill(box(bx, ly - 1.5, bw, 3.0), Fill { tint: kuro.mix(on, th.text, 0.16), corner: 1.5 })
+        let lo = std.f64.min(part, 0.5) * bw
+        let hi = std.f64.max(part, 0.5) * bw
+        if hi > lo { f.fill(box(bx + lo, ly - 1.5, hi - lo, 3.0), Fill { tint: th.accent, corner: 1.5 }) }
+        f.fill(box(bx + bw * 0.5 - 0.5, ly - 4.0, 1.0, 8.0), Fill { tint: kuro.mix(on, th.text, 0.32) })
+        let k = if here { 6.0 } else { 4.5 }
+        f.fill(box(bx + part * bw - k, ly - k, k * 2.0, k * 2.0), Fill { tint: if here { th.strong } else { kuro.mix(on, th.text, 0.85) }, corner: k, lift: 0.12 })
+        f.zone(line, .Slide(i))
+    }
+    let _ = f.words(sh, at.x + INSET, y + 17.0, 120.0, "Filters", 11.5, MEDIUM, kuro.mix(on, th.text, 0.55))
+    let _ = f.words_end(sh, at.x + w - INSET, y + 17.0, w - 100.0, kuro.LOOKS[f.s.edit.tone.look].note, 11.5, SANS, kuro.mix(on, th.text, 0.5))
+    y += 32.0
+    let room = at.y + at.h - y - 8.0
+    let cw = ((w - 24.0 - 4.0) / 2.0).floor()
+    let n = kuro.LOOKS.len()
+    let rows = (n + 1) / 2
+    let each = kuro.clampf((room / rows.to_f64()).floor(), 74.0, 104.0)
+    let fit = std.num.max((room / each).to_u64(), 1)
+    let first = keep_in(0, f.s.edit.tone.look / 2, fit, rows)
+    for r in 0..std.num.min(fit, rows) { for c in 0..2u64 {
+        let i = (first + r) * 2 + c
+        if i < n { f.look_tile(mut sh, i, box(at.x + 12.0 + c.to_f64() * (cw + 4.0), y + r.to_f64() * each, cw, each - 4.0)) }
+    } }
+}
+
+/// One filter, tried on a small copy of the film. `cell` is all it takes up, its name included.
+fn Face.look_tile(mut f: Face, mut sh: ui.Window, i: u64, cell: Box4) needs { ui.WindowHost } {
+    let th = f.th()
+    let on = f.bar_tint()
+    let here = i == f.s.edit.tone.look
+    if here { f.slide_fill("look", cell, Fill { tint: kuro.mix(on, th.accent, 0.24), corner: 11.0 }) } else if f.hover(cell) { f.fill(cell, Fill { tint: kuro.mix(on, th.text, 0.06), corner: 11.0 }) }
+    let b = box(cell.x + 6.0, cell.y + 6.0, cell.w - 12.0, cell.h - 30.0)
+    let t = f.s.edit.tone
+    let e = kuro.Edit { tone: kuro.Tone { look: i, ..t }, turn: f.s.edit.turn, mirror: f.s.edit.mirror, crop: f.s.edit.crop }
+    if f.sample is .Some(p) {
+        let img = p.clone()
+        let k = f.kept(mut sh, 300 + i, std.hash.xxh64("${f.sample_of} ${t.light} ${t.contrast} ${t.colour} ${t.warmth} ${e.turn} ${e.mirror} ${e.crop.w}", 1)) { => dressed(img, e) }
+        let q = std.f64.max(b.w / f.tex[k].w, b.h / f.tex[k].h)
+        f.pieces.push(Piece { at: b, kind: .Pic { id: f.tex[k].id, corner: 6.0, alpha: 1.0, w: f.tex[k].w * q, h: f.tex[k].h * q }, layer: f.layer })
+    } else { f.fill(b, Fill { tint: kuro.mix(on, th.text, 0.08), corner: 6.0 }) }
+    f.words_mid(sh, cell.x + cell.w * 0.5, cell.y + cell.h - 13.0, cell.w - 12.0, capital(kuro.LOOKS[i].name), 11.5, if here { MEDIUM } else { SANS }, if here { th.strong } else { kuro.mix(on, th.text, 0.72) })
+    f.zone(cell, .Look(i))
+}
+fn capital(w: str) -> str { if w.is_empty() { "" } else { "${w[..1].upper()}${w[1..]}" } }
+
+// ---------------------------------------------------------------- lists
+
+/// The first row to show so that `row` is in view. Nothing moves before the choice would leave.
+fn keep_in(first: u64, row: u64, rows: u64, all: u64) -> u64 {
+    let f = if row < first { row } else if row >= first + rows { row + 1 - rows } else { first }
+    std.num.min(f, if all > rows { all - rows } else { 0 })
+}
+
+/// The first row of the open list to show. The rows stay where they are while the choice is among them.
+fn Face.first_row(mut f: Face, row: u64, rows: u64, all: u64) -> u64 {
+    let of = "${f.s.mode is .Search} ${f.s.rack is .Themes} ${f.s.rack is .Looks} ${f.s.line.text}"
+    if of != f.list_of { f.list_of = of; f.list_top = if row >= rows { row - rows / 2 } else { 0 } }
+    f.list_top = keep_in(f.list_top, row, rows, all)
+    f.list_top
+}
+
+/// The line being typed, with its caret.
+fn Face.typing(mut f: Face, sh: ui.Window, x: f64, y: f64, most: f64, size: f64, none: str) needs { ui.WindowHost } {
+    let th = f.th()
+    let text = f.s.line.text.clone()
+    let head = text[..std.num.min(f.s.line.at, text.len())].clone()
+    if text.is_empty() { let _ = f.words(sh, x + 5.0, y, most, none, size, SANS, kuro.mix(th.panel, th.muted, 0.75)) }
+    // A long line keeps its end in sight.
+    let from: u64 = 0
+    while from < head.len() && wide(sh, head[from..].clone(), size, SANS) > most - 8.0 { from += std.num.max(std.text.scalar_len(head.byte(from)), 1) }
+    let _ = f.words(sh, x, y, most, text[from..].clone(), size, SANS, th.strong)
+    let c = wide(sh, head[from..].clone(), size, SANS)
+    f.slide_fill("caret", box(x + c, y - size * 0.62, 1.75, size * 1.24), Fill { tint: th.accent, corner: 0.8 })
+}
+
+/// The slim line everything is typed into.
+fn Face.field(mut f: Face, mut sh: ui.Window, at: Box4, icon: str, none: str, right: str) needs { ui.WindowHost } {
+    let th = f.th()
+    let y = at.y + at.h * 0.5
+    let x = at.x + 14.0
+    if icon == ":" { x += f.words(sh, x + 2.0, y, 20.0, ":", 14.0, MONO, th.accent) + 9.0 } else { f.icon(mut sh, icon, box(x, y - 7.5, 15.0, 15.0), th.muted); x += 24.0 }
+    let n = if right.is_empty() { 0.0 } else { wide(sh, right, 11.0, MONO) }
+    if n > 0.0 { let _ = f.words(sh, at.x + at.w - 14.0 - n, y, n + 4.0, right, 11.0, MONO, th.muted) }
+    f.typing(sh, x, y, at.x + at.w - x - n - 26.0, 13.5, none)
+}
+
+/// A row's ground. Says whether the choice rests on it.
+fn Face.row(mut f: Face, at: Box4, i: u64) -> bool {
+    let th = f.th()
+    let on = i == f.s.row
+    if on { f.slide_fill("choice", at, Fill { tint: kuro.mix(th.panel, th.accent, 0.15), corner: 9.0 }) } else if f.hover(at) { f.fill(at, Fill { tint: kuro.mix(th.panel, th.text, 0.05), corner: 9.0 }) }
+    f.zone(at, .Row(i))
+    on
+}
+
+/// Things to do, or what is said in the film, one under the other.
+fn Face.column(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let search = f.s.mode is .Search
+    let w = std.f64.min(if search { 560.0 } else { 500.0 }, f.w - 40.0)
+    let each = 31.0
+    let n = f.s.rows.len()
+    let top = std.f64.max((f.h * 0.13).round(), 48.0)
+    let most = std.num.max(((f.h - top - 90.0) / each).to_u64(), 3)
+    let rows = std.num.min(std.num.max(n, 1), std.num.min(most, 11))
+    let at = box(((f.w - w) * 0.5).round(), top, w, 42.0 + rows.to_f64() * each + 14.0)
+    f.shade()
+    f.board(at)
+    f.zone(at, .Card)
+    let hint = if search { "Something that is said" } else { match f.s.rack { .Orders => "Sort by", .Looks => "A filter", .Sounds => "A sound track", .Words => "Subtitles", _ => "Anything there is to do, a time, or a command" } }
+    let typed = f.s.line.text.clone()
+    let command = f.s.mode is .Menu && f.s.rack is .Actions && !typed.is_empty()
+    f.field(mut sh, box(at.x, at.y, w, 42.0), if command { ":" } else { "find" }, hint, if search && n > 0 { "$n" } else { "" })
+    f.hair(at.x + 1.0, at.y + 42.0, w - 2.0)
+    let first = f.first_row(f.s.row, rows, n)
+    if n == 0 { let _ = f.words(sh, at.x + 18.0, at.y + 49.0 + each * 0.5, w - 40.0, if search && typed.is_empty() { "Type a few of the words" } else if search { "Nobody says that" } else { "Nothing by that name" }, 12.5, SANS, th.muted) }
+    for r in 0..rows {
+        let i = first + r
+        if i >= n { break }
+        let b = box(at.x + 7.0, at.y + 49.0 + r.to_f64() * each, w - 14.0, each - 1.0)
+        let on = f.row(b, i)
+        let mid = b.y + b.h * 0.5
+        let note = f.s.rows[i].note.clone()
+        // Short ones are keys; a sentence is said in quiet words.
+        let caps = !search && !note.is_empty() && note.len() <= 12 && !note.contains(" ") && (f.s.rack is .Actions)
+        let nw = if note.is_empty() { 0.0 } else if caps { key_wide(sh, note) } else { std.f64.min(wide(sh, note, 11.5, if search { MONO } else { SANS }), b.w * 0.5) }
+        let _ = f.words(sh, b.x + 11.0, mid, b.w - nw - 34.0, f.s.rows[i].label.clone(), 12.5, if on { MEDIUM } else { SANS }, if on { th.strong } else { th.text })
+        if caps { let _ = f.key(sh, b.x + b.w - 9.0 - nw, mid, note, th.panel) } else if nw > 0.0 { let _ = f.words(sh, b.x + b.w - 11.0 - nw, mid, nw + 2.0, note, 11.5, if search { MONO } else { SANS }, th.muted) }
+    }
+    f.along(at, 49.0, first, rows, n, "rows")
+}
+
+/// How far down a list this is.
+fn Face.along(mut f: Face, at: Box4, top: f64, first: u64, rows: u64, all: u64, name: str) {
+    if all <= rows { return }
+    let th = f.th()
+    let room = at.h - top - 8.0
+    let k = room / all.to_f64()
+    f.slide_fill(name, box(at.x + at.w - 5.0, at.y + top + first.to_f64() * k, 2.5, std.f64.max(rows.to_f64() * k, 14.0)), Fill { tint: kuro.mix(th.panel, th.text, 0.22), corner: 1.25 })
+}
+
+/// Every theme by its painting, in rows. The one the choice rests on is tried on at once.
+fn Face.gallery(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let step = 190.0
+    let cols = std.num.clamp(((f.w - 60.0) / step).to_u64(), 2, 4)
+    f.s.cols = cols
+    let w = cols.to_f64() * step + 20.0
+    let face = 78.0
+    let each = face + 56.0
+    let n = f.s.rows.len()
+    let top = std.f64.max((f.h * 0.09).round(), 44.0)
+    let need = std.num.max((n + cols - 1) / cols, 1)
+    let rows = std.num.min(need, std.num.min(std.num.max(((f.h - top - 80.0) / each).to_u64(), 1), 4))
+    let at = box(((f.w - w) * 0.5).round(), top, w, 66.0 + rows.to_f64() * each)
+    f.shade()
+    f.board(at)
+    f.zone(at, .Card)
+    f.field(mut sh, box(at.x + 4.0, at.y, w - 12.0, 46.0), "theme", "A theme, or where it is from", "$n")
+    f.hair(at.x + 1.0, at.y + 46.0, w - 2.0)
+    let first = f.first_row(f.s.row / cols, rows, need)
+    if n == 0 { f.words_mid(sh, at.x + w * 0.5, at.y + 56.0 + each * 0.5, w - 40.0, "Nothing by that name", 13.0, SANS, th.muted) }
+    for r in 0..rows { for c in 0..cols {
+        let i = (first + r) * cols + c
+        if i >= n { break }
+        let cell = box(at.x + 10.0 + c.to_f64() * step, at.y + 56.0 + r.to_f64() * each, step, each)
+        let on = i == f.s.row
+        // A soft ground under all of it, name and painting.
+        if on { f.slide_fill("choice", cell.grow(-1.0), Fill { tint: kuro.mix(th.panel, th.accent, 0.2), corner: 13.0 }) } else if f.hover(cell) { f.fill(cell.grow(-1.0), Fill { tint: kuro.mix(th.panel, th.text, 0.05), corner: 13.0 }) }
+        let b = box(cell.x + 8.0, cell.y + 8.0, step - 16.0, face)
+        f.little(mut sh, f.s.rows[i].at, b)
+        let _ = f.words(sh, b.x + 2.0, b.y + b.h + 14.0, b.w - 4.0, f.s.rows[i].label.clone(), 12.5, if on { MEDIUM } else { SANS }, if on { th.strong } else { th.text })
+        let _ = f.words(sh, b.x + 2.0, b.y + b.h + 30.0, b.w - 4.0, f.s.rows[i].note.clone(), 11.0, SANS, th.muted)
+        f.zone(cell, .Row(i))
+    } }
+    f.along(at, 56.0, first, rows, need, "rows")
+}
+
+/// A theme as its painting, with its colours in the corner.
+fn Face.little(mut f: Face, mut sh: ui.Window, i: u64, b: Box4) needs { ui.WindowHost } {
+    let t = kuro.THEMES[i].clone()
+    if i < f.arts.len() { if f.arts[i].w > 1 {
+        let img = f.arts[i].clone()
+        let k = f.kept(mut sh, 600 + i, 1) { => img.clone() }
+        let q = std.f64.max(b.w / f.tex[k].w, b.h / f.tex[k].h)
+        f.pieces.push(Piece { at: b, kind: .Pic { id: f.tex[k].id, corner: 8.0, alpha: 1.0, w: f.tex[k].w * q, h: f.tex[k].h * q }, layer: f.layer })
+    } else { f.fill(b, Fill { tint: t.ground, corner: 8.0 }) } } else { f.fill(b, Fill { tint: t.ground, corner: 8.0 }) }
+    let c = box(b.x + 6.0, b.y + b.h - 22.0, 40.0, 16.0)
+    f.fill(c, Fill { tint: t.panel, corner: 8.0 })
+    let dots: [u32; 3] = [t.strong, t.accent, t.warm]
+    for k in 0..3u64 { f.fill(box(c.x + 4.0 + 12.0 * k.to_f64(), c.y + 4.0, 8.0, 8.0), Fill { tint: dots[k], corner: 4.0 }) }
+}
+
+/// Everything that can be changed about Kuro, for the pointer and for the keys.
+fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let n = kuro.SETTINGS.len()
+    let w = std.f64.min(500.0, f.w - 40.0)
+    let row = 35.0
+    let head = 30.0
+    let heads = 0.0f64
+    for s in kuro.SETTINGS { if !s.head.is_empty() { heads += 1.0 } }
+    let high = row * n.to_f64() + head * heads
+    let view_ = std.f64.min(high, f.h - 60.0 - 64.0)
+    let at = box(((f.w - w) * 0.5).round(), ((f.h - view_ - 64.0) * 0.5).round(), w, view_ + 64.0)
+    f.shade()
+    f.board(at)
+    f.zone(at, .Card)
+    let _ = f.words(sh, at.x + 22.0, at.y + 26.0, 200.0, "Settings", 15.0, BOLD, th.strong)
+    let _ = f.button_icon(mut sh, box(at.x + at.w - 40.0, at.y + 12.0, 28.0, 28.0), "close", false, .Key(kuro.ESC))
+    let y0 = at.y + 48.0
+    let y = y0
+    if high > view_ + 1.0 {
+        let to = 0.0f64
+        for i in 0..std.num.min(f.s.row + 1, n) { to += row + (if kuro.SETTINGS[i].head.is_empty() { 0.0 } else { head }) }
+        y -= kuro.clampf(to - view_ * 0.5, 0.0, high - view_)
+    }
+    for i in 0..n {
+        let s = kuro.SETTINGS[i].clone()
+        if !s.head.is_empty() {
+            if y + head * 0.62 > y0 + 6.0 && y + head * 0.62 < y0 + view_ - 4.0 { let _ = f.words(sh, at.x + 22.0, y + head * 0.62, 200.0, s.head, 11.0, MEDIUM, kuro.mix(th.panel, th.muted, 0.85)) }
+            y += head
+        }
+        let mid = y + row * 0.5
+        y += row
+        if mid < y0 + row * 0.4 || mid > y0 + view_ - row * 0.4 { continue }
+        let line = box(at.x + 10.0, mid - row * 0.5 + 1.0, w - 20.0, row - 2.0)
+        let on = i == f.s.row
+        if on { f.slide_fill("set", line, Fill { tint: kuro.mix(th.panel, th.text, 0.065), corner: 9.0 }) } else if f.hover(line) { f.fill(line, Fill { tint: kuro.mix(th.panel, th.text, 0.035), corner: 9.0 }) }
+        f.zone(line, .Set(i))
+        let (state, word) = f.s.setting(i)
+        let right = at.x + w - 22.0
+        let a = f.words(sh, at.x + 22.0, mid, 220.0, s.name, 12.5, MEDIUM, if on { th.strong } else { th.text })
+        let room = right - at.x - 22.0 - a - 12.0
+        if state is .Some(yes) {
+            let b = box(right - 32.0, mid - 9.0, 32.0, 18.0)
+            f.fill(b, Fill { tint: if yes { th.accent } else { kuro.mix(th.panel, th.text, 0.18) }, corner: 9.0 })
+            f.slide_fill("knob$i", box(if yes { b.x + 16.0 } else { b.x + 2.0 }, b.y + 2.0, 14.0, 14.0), Fill { tint: if yes { ink_on(th.accent) } else { 0xffffff }, corner: 7.0, lift: 0.08 })
+            room -= 44.0
+        } else {
+            let _ = f.button_icon(mut sh, box(right - 22.0, mid - 11.0, 22.0, 22.0), "more", false, .More(i))
+            let q = wide(sh, word, 12.0, MEDIUM)
+            let _ = f.words(sh, right - 28.0 - q, mid, q + 4.0, word, 12.0, MEDIUM, th.accent)
+            let _ = f.button_icon(mut sh, box(right - 56.0 - q, mid - 11.0, 22.0, 22.0), "less", false, .Less(i))
+            room -= 68.0 + q
+        }
+        if room > 60.0 && !s.note.is_empty() { let _ = f.words(sh, at.x + 22.0 + a + 10.0, mid, room - 8.0, s.note, 11.5, SANS, th.muted) }
+    }
+}
+
+/// Every key there is, with caps like those on the keyboard.
+fn Face.help(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let cols: u64 = if f.w >= 1320.0 { 3 } else if f.w >= 880.0 { 2 } else { 1 }
+    let w = std.f64.min(cols.to_f64() * 440.0, f.w - 40.0)
+    let h = std.f64.min(f.h - 56.0, 770.0)
+    let at = box(((f.w - w) * 0.5).round(), ((f.h - h) * 0.5).round(), w, h)
+    f.shade()
+    f.board(at)
+    f.zone(at, .Card)
+    let step = 23.0
+    let rows = ((h - 40.0) / step).to_u64()
+    let lines: Vec<Option<u64>> = []
+    for i in 0..kuro.HELP.len() {
+        if kuro.HELP[i].keys.is_empty() && i > 0 {
+            if rows > 0 && lines.len() % rows != 0 { lines.push(.None) }
+            // A heading goes with what it heads, not at the foot of a column.
+            while rows > 3 && lines.len() % rows >= rows - 2 { lines.push(.None) }
+        }
+        lines.push(.Some(i))
+    }
+    let most = if lines.len() > rows * cols { lines.len() - rows * cols } else { 0 }
+    if f.s.help_at > most { f.s.help_at = most }
+    let each = (w - 20.0) / cols.to_f64()
+    for c in 0..cols { for r in 0..rows {
+        let k = f.s.help_at + c * rows + r
+        if k >= lines.len() { break }
+        if lines[k] is .Some(i) {
+            let x = at.x + 26.0 + c.to_f64() * each
+            let y = at.y + 32.0 + r.to_f64() * step
+            let q = kuro.HELP[i].clone()
+            if q.keys.is_empty() { let _ = f.words(sh, x, y, each, q.does, 13.0, BOLD, th.accent) } else {
+                // Two spaces in a row stand between keys.
+                let kx = x
+                for cap in q.keys.split("  ") { if !cap.trim().is_empty() && kx < x + 130.0 { kx += f.key(sh, kx, y, cap.trim(), th.panel) + 5.0 } }
+                let to = std.f64.max(kx + 8.0, x + 126.0)
+                let _ = f.words(sh, to, y, x + each - 24.0 - to, q.does, 12.5, SANS, kuro.mix(th.panel, th.text, 0.8))
+            }
+        }
+    } }
+    f.along(at, 24.0, f.s.help_at, rows * cols, lines.len(), "help")
+}
+
+/// Asks before anything goes to the bin.
+fn Face.sure(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let n = f.s.sure.len()
+    let q = if n == 1 { "Move “${std.path.file_name(f.s.sure[0]) ?? ""}” to the bin?" } else { "Move $n films to the bin?" }
+    let w = kuro.clampf(wide(sh, q, 14.5, BOLD) + 48.0, 340.0, std.f64.max(f.w - 60.0, 340.0))
+    let at = box(((f.w - w) * 0.5).round(), (f.h * 0.34).round(), w, 142.0)
+    f.shade()
+    f.zone(box(0.0, 0.0, f.w, f.h), .No)
+    f.board(at)
+    f.zone(at, .Card)
+    let _ = f.words(sh, at.x + 24.0, at.y + 32.0, w - 48.0, q, 14.5, BOLD, th.strong)
+    let _ = f.words(sh, at.x + 24.0, at.y + 57.0, w - 48.0, "You can put it back from there.", 12.5, SANS, th.muted)
+    let x = f.button(sh, at.x + w - 20.0, at.y + 109.0, "Move it", true, .Yes)
+    let _ = f.button(sh, x - 8.0, at.y + 109.0, "Keep it", false, .No)
+}
+
+/// Asks for a name, with the film it is for.
+fn Face.naming(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let w = std.f64.min(480.0, f.w - 40.0)
+    let at = box(((f.w - w) * 0.5).round(), std.f64.max((f.h * 0.5 - 118.0).round(), 20.0), w, 196.0)
+    f.shade()
+    f.board(at)
+    f.zone(at, .Card)
+    let x = at.x + 22.0
+    if f.s.shelf.here() is .Some(q) {
+        let path = q.path.clone()
+        let name = q.name.clone()
+        if f.small(key_of(path, -1.0), box(x, at.y + 20.0, 72.0, 44.0), 6.0, 1.0, 0.0) { x += 86.0 }
+        let (t, n) = cut_name(sh, name, at.x + w - 22.0 - x, 12.0, SANS)
+        let _ = f.words(sh, x, at.y + 53.0, n + 2.0, t, 12.0, SANS, th.muted)
+    }
+    let _ = f.words(sh, x, at.y + 33.0, w - 120.0, "Rename", 15.0, BOLD, th.strong)
+    let b = box(at.x + 20.0, at.y + 80.0, w - 40.0, 40.0)
+    f.fill(b, Fill { tint: kuro.mix(th.panel, th.ground, 0.6), corner: 9.0, edge: .Some(kuro.mix(th.panel, th.text, 0.16)) })
+    f.typing(sh, b.x + 13.0, b.y + 20.0, b.w - 26.0, 14.0, "A name")
+    let k = f.button(sh, at.x + w - 20.0, at.y + 158.0, "Rename", true, .Yes)
+    let _ = f.button(sh, k - 8.0, at.y + 158.0, "Cancel", false, .Outside)
+}
+
+/// What the film is.
+fn Face.about(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    let q = f.s.facts.clone()
+    let all: Vec<(str, str)> = []
+    if q.w > 0.0 {
+        all.push(("Picture", "${q.w.round().to_u64()} × ${q.h.round().to_u64()}"))
+        all.push(("Every second", "${kuro.hundredth(q.fps)} pictures"))
+        all.push(("Made with", "${q.codec}${if q.deep { ", 10 bits" } else { "" }}${if q.hdr { ", HDR" } else { "" }}"))
+    }
+    let k: u64 = 0
+    for v in q.sounds { if k < 3 { all.push((if k == 0 { "Sound" } else { "" }, "${v.codec}, ${if v.channels == 1 { "mono" } else if v.channels == 2 { "stereo" } else { "${v.channels} channels" }}, ${kuro.tenth(v.rate.to_f64() / 1000.0)} kHz${if v.name.is_empty() { "" } else { ", ${v.name}" }}")) }; k += 1 }
+    if q.words.len() > 0 { all.push(("Subtitles", if q.words.len() == 1 { "1 track" } else { "${q.words.len()} tracks" })) }
+    if q.chapters.len() > 1 { all.push(("Chapters", "${q.chapters.len()}")) }
+    all.push(("Length", kuro.clock(q.dur)))
+    all.push(("Size", kuro.weight(q.size)))
+    let w = std.f64.min(380.0, f.w - 40.0)
+    let (fw, fh) = seen_size(q, kuro.Edit {})
+    let iw = w - 32.0
+    let ih = if fw > 0.0 { kuro.clampf(iw * fh / fw, 90.0, std.f64.max(std.f64.min(196.0, f.h - 330.0), 90.0)) } else { 0.0 }
+    let shown = ih > 0.0 && f.h > 480.0
+    let head = if shown { ih + 32.0 } else { 20.0 }
+    let glow = f.light_to.len() >= kuro.GLOW_W * 6
+    let h = head + 44.0 + all.len().to_f64() * 25.0 + (if glow { 38.0 } else { 0.0 }) + 12.0
+    let at = box(((f.w - w) * 0.5).round(), std.f64.max(((f.h - h) * 0.5).round(), 8.0), w, h)
+    f.shade()
+    f.board(at)
+    f.zone(at, .Card)
+    if shown {
+        let b = box(at.x + 16.0, at.y + 16.0, iw, ih)
+        f.fill(b, Fill { tint: kuro.mix(th.panel, th.text, 0.06), corner: 9.0 })
+        let now = f.s.now
+        f.moment(now, f.apart(), b, 9.0, 1.0)
+    }
+    let _ = f.button_icon(mut sh, box(at.x + w - 40.0, at.y + head - 2.0, 28.0, 28.0), "close", false, .Key(kuro.ESC))
+    let (t, n) = cut_name(sh, f.s.name(), w - 80.0, 15.0, BOLD)
+    let _ = f.words(sh, at.x + 18.0, at.y + head + 12.0, n + 2.0, t, 15.0, BOLD, th.strong)
+    let y = at.y + head + 48.0
+    for i in 0..all.len() {
+        let _ = f.words(sh, at.x + 18.0, y, 110.0, all[i].0, 12.0, SANS, kuro.mix(th.panel, th.text, 0.6))
+        let _ = f.words_end(sh, at.x + w - 18.0, y, w - 140.0, all[i].1, 12.0, MEDIUM, th.strong)
+        y += 25.0
+    }
+    // The colours in the picture that is seen now.
+    if glow {
+        let each = (w - 36.0 + 5.0) / kuro.GLOW_W.to_f64()
+        for i in 0..kuro.GLOW_W {
+            let g = (kuro.GLOW_W + i) * 3
+            let c = (f.light_to[g].to_u32() << 16) | (f.light_to[g + 1].to_u32() << 8) | f.light_to[g + 2].to_u32()
+            f.fill(box(at.x + 18.0 + each * i.to_f64(), y - 4.0, each - 5.0, 22.0), Fill { tint: c, corner: 6.0, edge: .Some(kuro.mix(c, th.text, 0.18)) })
+        }
+    }
+}
+
+/// What was just done, or is being done: a line low over the picture, where it hides the least.
+fn Face.notice(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let busy = f.s.note.is_empty() && !f.doing.is_empty()
+    let wait = f.s.pending()
+    let t = if !f.s.note.is_empty() { f.s.note.clone() } else if busy { f.doing.clone() } else { "" }
+    let there = !t.is_empty() && !(f.s.mode is .Menu | .Search | .Sure | .Rename)
+    if there { f.heard = t; f.heard_bad = f.s.bad && !busy }
+    let dt = std.f64.min((f.now - std.num.min(f.heard_at, f.now)).to_f64() / 1_000_000.0, 40.0)
+    f.heard_at = f.now
+    let to = if there { 1.0 } else { 0.0 }
+    if f.still || !f.s.set.moves { f.heard_by = to } else if f.heard_by != to { f.heard_by = kuro.clampf(f.heard_by + (if there { dt / 150.0 } else { 0.0 - dt / 120.0 }), 0.0, 1.0); f.more = true }
+    let th = f.th()
+    f.layer = TOPMOST
+    let low = f.h - (if f.s.mode is .Welcome { 0.0 } else if f.libraried() { FOOT } else { std.f64.max(f.low, FOOT * f.barred()) }) - 18.0
+    // The keys of something that isn't finished.
+    if !wait.is_empty() && f.heard_by <= 0.0 {
+        let n = wide(sh, wait, 12.5, MONO)
+        let b = box(14.0, low - 30.0, n + 24.0, 30.0)
+        f.fill(b, Fill { tint: th.panel, corner: 10.0, edge: .Some(kuro.mix(th.panel, th.text, 0.14)), lift: 0.4 })
+        let _ = f.words(sh, b.x + 12.0, b.y + 15.0, n + 4.0, wait, 12.5, MONO, th.accent)
+    }
+    if f.heard_by <= 0.0 { return }
+    let see = 1.0 - (1.0 - f.heard_by) * (1.0 - f.heard_by)
+    let room = f.w - f.side_w
+    let (text, n) = cut(sh, f.heard, std.f64.max(room - 110.0, 140.0), 12.5, MEDIUM)
+    let vol = f.heard.starts_with("Volume ")
+    let more = if vol { 86.0 } else { 0.0 }
+    let w = (n + 50.0 + more).ceil()
+    let at = box(((room - w) * 0.5).round(), (low - 36.0 + (1.0 - see) * 8.0).round(), w, 36.0)
+    let from = f.pieces.len()
+    f.fill(at, Fill { tint: th.panel, corner: 12.0, edge: .Some(kuro.mix(th.panel, th.text, 0.14)), lift: 0.6 })
+    let icon = if vol { "sound" } else if f.heard_bad { "info" } else if busy || f.heard.ends_with("…") { "spark" } else if f.heard == "Muted" || f.heard == "Silent" { "mute" } else if f.heard.ends_with("×") || f.heard == "Normal speed" { "speed" } else { "check" }
+    f.icon(mut sh, icon, box(at.x + 13.0, at.y + 10.5, 15.0, 15.0), if f.heard_bad { th.accent } else { kuro.mix(th.panel, th.text, 0.62) })
+    let _ = f.words(sh, at.x + 37.0, at.y + 18.0, n + 4.0, text, 12.5, MEDIUM, th.strong)
+    if vol {
+        let x = at.x + 37.0 + n + 14.0
+        let v = if f.s.muted { 0.0 } else { f.s.volume }
+        f.fill(box(x, at.y + 16.5, 72.0, 3.0), Fill { tint: kuro.mix(th.panel, th.text, 0.2), corner: 1.5 })
+        if v > 0.0 { f.slide_fill("said", box(x, at.y + 16.5, std.f64.max(72.0 * v, 3.0), 3.0), Fill { tint: th.accent, corner: 1.5 }) }
+    }
+    if busy { f.zone(at, .Stop) }
+    for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) }
+}
+
+// ---------------------------------------------------------------- the library
+
+fn Face.library(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    f.fill(box(0.0, 0.0, f.w, f.h), Fill { tint: th.ground })
+    let n = f.s.shelf.shown.len()
+    if n == 0 && f.s.shelf.sift.is_empty() && !(f.s.mode is .Search) { f.start(mut sh) } else { f.sheet(mut sh, n) }
+    f.layer = BARS
+    f.head(mut sh)
+    f.sheet_foot(mut sh, n)
+}
+
+fn Face.sheet(mut f: Face, mut sh: ui.Window, n: u64) needs { ui.WindowHost } {
+    let th = f.th()
+    let pad = 20.0
+    let gap = 10.0
+    let cols = f.s.set.tiles + 1
+    // Never so many that they can't be told apart.
+    cols = std.num.clamp(cols, 1, std.num.max((f.w / 130.0).to_u64(), 1))
+    f.s.shelf.cols = cols
+    let cw = (f.w - pad * 2.0 - gap * (cols - 1).to_f64()) / cols.to_f64()
+    let inner = 8.0
+    let tw = cw - inner * 2.0
+    let tall = (tw * 9.0 / 16.0).round()
+    let step = tall + inner + 48.0
+    let rows = (n + cols - 1) / cols
+    let top = HEAD + 14.0
+    let view_ = f.h - FOOT
+    f.lib_all = std.f64.max(rows.to_f64() * step + top + 8.0 - view_, 0.0)
+    // The one that is chosen is always in view, but only when the choice was what moved.
+    let mark = std.hash.xxh64("${f.s.shelf.dir} $cols", f.s.shelf.at * 100000 + n)
+    if mark != f.lib_of {
+        f.lib_of = mark
+        let y = (f.s.shelf.at / cols).to_f64() * step
+        if y < f.lib_top { f.lib_top = y } else if y + step + 8.0 > f.lib_top + view_ - top { f.lib_top = y + step + 8.0 - view_ + top }
+    }
+    f.lib_top = kuro.clampf(f.lib_top, 0.0, f.lib_all)
+    for i in 0..n {
+        let x = pad + (i % cols).to_f64() * (cw + gap)
+        let y = top + (i / cols).to_f64() * step - f.lib_top
+        if y + step < 0.0 || y > f.h { continue }
+        let q = f.s.shelf.all[f.s.shelf.shown[i]].clone()
+        let cell = box(x, y, cw, step - gap)
+        let here = i == f.s.shelf.at
+        let over = f.hover(cell)
+        if here { f.pieces.push(Piece { at: cell, kind: .Fill(Fill { tint: kuro.mix(th.ground, th.accent, 0.2), corner: 15.0 }), layer: 0, glide: "tile", drift: 0.0 - f.lib_top }) }
+        else if over { f.fill(cell, Fill { tint: kuro.mix(th.ground, th.text, 0.05), corner: 15.0 }) }
+        let at = box(x + inner, y + inner, tw, tall)
+        let up = if over { 2.0 } else { 0.0 }
+        if q.folder {
+            f.fill(box(at.x + 12.0, at.y - 4.0, at.w - 24.0, 14.0), Fill { tint: kuro.mix(th.ground, th.text, if here || over { 0.2 } else { 0.12 }), corner: 7.0 })
+            f.fill(at, Fill { tint: kuro.mix(th.ground, th.text, 0.075), corner: 10.0 })
+            let k = kuro.clampf(tall * 0.24, 20.0, 44.0)
+            f.icon(mut sh, "folder", box((x + cw * 0.5 - k * 0.5).round(), (at.y + tall * 0.5 - k * 0.5).round(), k, k), if here { th.accent } else { th.muted })
+        } else {
+            let slot = key_of(q.path, -1.0)
+            if !f.has(slot) { f.fill(at, Fill { tint: kuro.mix(th.ground, th.text, 0.06), corner: 10.0 }); f.tiles.push(q.path.clone()) }
+            else if !f.small(slot, at, 10.0, 1.0, up) {
+                f.fill(at, Fill { tint: kuro.mix(th.ground, th.text, 0.075), corner: 10.0 })
+                f.icon(mut sh, if q.known { "wave" } else { "film" }, box((x + cw * 0.5 - 17.0).round(), (at.y + tall * 0.5 - 17.0).round(), 34.0, 34.0), if here { th.accent } else { th.muted })
+            }
+        }
+        if q.known && q.dur > 0.0 {
+            let t = kuro.clock(q.dur)
+            let k = wide(sh, t, 10.5, MEDIUM)
+            let b = box(at.x + tw - k - 18.0 + up, at.y + tall - 24.0 + up, k + 12.0, 18.0)
+            f.fill(b, Fill { tint: 0x0b0c10, alpha: 0.66, corner: 6.0 })
+            let _ = f.words(sh, b.x + 6.0, b.y + 9.0, k + 3.0, t, 10.5, MEDIUM, 0xffffff)
+        }
+        if q.picked { let b = box(at.x + 8.0, at.y + 8.0, 22.0, 22.0); f.fill(b, Fill { tint: th.accent, corner: 11.0, lift: 0.3 }); f.icon(mut sh, "check", box(b.x + 4.5, b.y + 4.5, 13.0, 13.0), ink_on(th.accent)) }
+        let name = if q.folder || f.has_twin(q.name) { q.name.clone() } else { bare_name(q.name) }
+        let (t, k) = cut_name(sh, name, tw - 4.0, 12.5, if here { MEDIUM } else { SANS })
+        let ty = at.y + tall + 17.0
+        let _ = f.words(sh, x + (cw - k) * 0.5, ty, k + 3.0, t, 12.5, if here { MEDIUM } else { SANS }, if here { th.strong } else { th.text })
+        f.zone(cell, .Tile(i))
+    }
+    if n == 0 {
+        f.words_mid(sh, f.w / 2.0, f.h / 2.0 - 12.0, f.w - 60.0, "Nothing fits", 26.0, SHOW, th.strong)
+        f.words_mid(sh, f.w / 2.0, f.h / 2.0 + 20.0, f.w - 60.0, "Esc shows all of them", 13.0, SANS, th.muted)
+    }
+}
+
+/// The bar under the library: the film that is chosen at the left, how large the tiles are at the right.
+fn Face.sheet_foot(mut f: Face, mut sh: ui.Window, n: u64) needs { ui.WindowHost } {
+    if n == 0 { return }
+    let th = f.th()
+    let on = f.bar_tint()
+    let y = f.h - FOOT
+    let mid = y + FOOT * 0.5
+    f.fill(box(0.0, y, f.w, FOOT), Fill { tint: on })
+    f.fill(box(0.0, y, f.w, 1.0), Fill { tint: kuro.mix(on, th.text, 0.09) })
+    let most: u64 = 6
+    let line = 84.0
+    let a = box(f.w - 10.0 - 28.0 * 2.0 - line - 12.0, mid - 13.0, 28.0, 26.0)
+    let b = box(f.w - 10.0 - 28.0, mid - 13.0, 28.0, 26.0)
+    if f.button_icon(mut sh, a, "less", false, .Size(std.num.min(f.s.set.tiles + 1, most))) { f.tip(sh, a.x + 14.0, y - 32.0, "Smaller", "⌘ -") }
+    if f.button_icon(mut sh, b, "more", false, .Size(std.num.max(f.s.set.tiles, 2) - 1)) { f.tip(sh, b.x + 14.0, y - 32.0, "Larger", "⌘ +") }
+    let r = box(a.x + 34.0, mid - 1.5, line, 3.0)
+    let p = (most - std.num.min(f.s.set.tiles, most)).to_f64() / (most - 1).to_f64()
+    f.fill(r, Fill { tint: kuro.mix(on, th.text, 0.16), corner: 1.5 })
+    f.slide_fill("tiles", box(r.x, r.y, std.f64.max(line * p, 3.0), 3.0), Fill { tint: th.accent, corner: 1.5 })
+    f.slide_fill("knob", box(r.x + line * p - 5.5, mid - 5.5, 11.0, 11.0), Fill { tint: th.strong, corner: 5.5, lift: 0.12 })
+    for i in 0..most { f.zone(box(r.x + line * (i.to_f64() - 0.5) / (most - 1).to_f64(), mid - 13.0, line / (most - 1).to_f64(), 26.0), .Size(most - i)) }
+    let right = a.x - 18.0
+    let x = 16.0
+    let picked = 0u64
+    for q in f.s.shelf.all { if q.picked { picked += 1 } }
+    if picked > 0 { x = f.pill(sh, x, mid, "$picked chosen", true) + 14.0 }
+    if f.s.shelf.at >= n { return }
+    let q = f.s.shelf.all[f.s.shelf.shown[f.s.shelf.at]].clone()
+    let (t, k) = cut_name(sh, q.name, std.f64.max((right - x) * 0.55, 60.0), 12.5, MEDIUM)
+    x += f.words(sh, x, mid, k + 2.0, t, 12.5, MEDIUM, th.strong) + 14.0
+    if q.folder { return }
+    let more: Vec<str> = []
+    if q.w > 0.0 { more.push("${q.w.to_u64()} × ${q.h.to_u64()}") }
+    if !q.codec.is_empty() { more.push(q.codec.clone()) }
+    if q.size > 0 { more.push(kuro.weight(q.size)) }
+    for m in more { let k = wide(sh, m, 12.0, SANS); if x + k > right { break }; let _ = f.words(sh, x, mid, k + 3.0, m, 12.0, SANS, kuro.mix(on, th.text, 0.6)); x += k + 16.0 }
+}
+
+/// Another film here has the same name but for the ending.
+fn Face.has_twin(f: Face, name: str) -> bool {
+    let mine = bare_name(name)
+    let n: u64 = 0
+    for q in f.s.shelf.all { if !q.folder && bare_name(q.name) == mine { n += 1 } }
+    n > 1
+}
+
+/// A name without its ending.
+fn bare_name(n: str) -> str { let k = kuro.kind_of(n); if k.is_empty() { n.clone() } else { n[..n.len() - k.len() - 1].clone() } }
+
+// ---------------------------------------------------------------- before there are films
+
+/// The painting of the theme, over the whole window.
+fn Face.scene(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    if !(f.art is .Some(_)) { return }
+    let stamp = std.hash.xxh64(f.art_of, 3)
+    let held = false
+    for t in f.tex { if t.slot == 5 && t.stamp == stamp { held = true } }
+    let img = if held { kuro.blank(1, 1) } else if f.art is .Some(p) { p.clone() } else { kuro.blank(1, 1) }
+    let i = f.kept(mut sh, 5, stamp) { => img.clone() }
+    let age = f.now - std.num.min(f.tex[i].born, f.now)
+    let see = if f.still || !f.s.set.moves { 1.0 } else { std.f64.min(age.to_f64() / 420_000_000.0, 1.0) }
+    if see < 1.0 { f.more = true }
+    let k = std.f64.max(f.w / f.tex[i].w, f.h / f.tex[i].h)
+    f.pieces.push(Piece { at: box(0.0, 0.0, f.w, f.h), kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: std.f64.max(see * (2.0 - see), 0.02), w: f.tex[i].w * k, h: f.tex[i].h * k }, layer: f.layer })
+}
+
+/// Where the dark disc of Kuro's own painting is, and how large.
+fn Face.dark(f: Face) -> (f64, f64) { if f.s.set.theme != 0 || !(f.art is .Some(_)) { return (0.0, 0.0) }; let k = std.f64.max(f.w / 1440.0, f.h / 810.0); (f.h * 0.5 - 75.0 * k, 178.0 * k) }
+
+fn Face.emblem(mut f: Face, mut sh: ui.Window, at: Box4) needs { ui.WindowHost } {
+    let w = (at.w * f.scale).round().to_u64()
+    let t = f.s.set.theme
+    let i = f.kept(mut sh, 8_000_000 + w, t + 1) { => kuro.emblem(w, kuro.THEMES[t].accent) }
+    f.pieces.push(Piece { at, kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: 1.0, w: 0.0, h: 0.0 }, layer: f.layer })
+}
+
+fn Face.start(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    f.scene(mut sh)
+    let cx = f.w * 0.5
+    let y = f.h * 0.5 - 150.0
+    // In Kuro's own painting there is room for the words where the light is covered.
+    let (dy, dr) = f.dark()
+    if dr > 125.0 {
+        f.words_mid(sh, cx, dy - 42.0, dr * 1.8, f.hello.clone(), 32.0, SHOW, 0xfff6ea)
+        f.words_mid(sh, cx, dy + 2.0, dr * 1.8, "Open a film, or drop one here.", 13.0, SANS, 0xd8d0c8)
+        let n = wide(sh, "Open a film", 12.5, BOLD) + 30.0
+        let _ = f.button(sh, cx + n * 0.5, dy + 50.0, "Open a film", true, .Pick)
+        return
+    }
+    f.emblem(mut sh, box(cx - 36.0, y, 72.0, 72.0))
+    let hello = f.hello.clone()
+    f.words_mid(sh, cx, y + 104.0, f.w - 40.0, hello, 32.0, SHOW, th.strong)
+    f.words_mid(sh, cx, y + 146.0, f.w - 40.0, "Open a film, or drop one here.", 13.5, SANS, th.strong)
+    let n = wide(sh, "Open a film", 12.5, BOLD) + 30.0
+    let _ = f.button(sh, cx + n * 0.5, y + 192.0, "Open a film", true, .Pick)
+}
+
+fn Face.welcome(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let th = f.th()
+    f.layer = 0
+    f.fill(box(0.0, 0.0, f.w, f.h), Fill { tint: th.ground })
+    f.scene(mut sh)
+    f.layer = BARS
+    let cx = f.w * 0.5
+    let mid = f.h * 0.5
+    let cols = std.num.clamp(((f.w - 40.0) / 124.0).to_u64(), 1, 5)
+    let rows = std.num.clamp(((f.h - 210.0) / 88.0).to_u64(), 1, 3)
+    if f.s.step_at == 1 { f.s.cols = cols }
+    let less = (3 - rows).to_f64() * 44.0
+    // Small words need a quieter ground than a painting.
+    let up: f64 = match f.s.step_at { 1 => 258.0 - less, 2 => 252.0, _ => 0.0 }
+    let tall: f64 = match f.s.step_at { 1 => 500.0 - less * 2.0, 2 => 452.0, _ => 0.0 }
+    let w = std.f64.min(if f.s.step_at == 1 { cols.to_f64() * 124.0 + 60.0 } else { 480.0 }, f.w - 24.0)
+    if tall > 0.0 { f.fill(box(cx - w * 0.5, mid - up, w, tall), Fill { tint: th.panel, alpha: 0.94, corner: 18.0, edge: .Some(kuro.mix(th.panel, th.text, 0.12)), lift: 1.0 }) }
+    match f.s.step_at {
+        0 => {
+            let (dy, dr) = f.dark()
+            if dr > 125.0 {
+                f.words_mid(sh, cx, dy - 12.0, dr * 1.8, "Kuro", 76.0, SHOW, 0xfff6ea)
+                f.words_mid(sh, cx, dy + 46.0, dr * 1.8, "Lights down.", 14.5, SANS, 0xd8d0c8)
+                f.ahead(sh, dy + dr + 62.0, "Begin")
+            } else {
+            f.emblem(mut sh, box(cx - 78.0, mid - 216.0, 156.0, 156.0))
+            f.words_mid(sh, cx, mid + 2.0, f.w, "Kuro", 76.0, SHOW, th.strong)
+            f.words_mid(sh, cx, mid + 62.0, f.w - 40.0, "Lights down.", 15.0, SANS, th.strong)
+            f.ahead(sh, mid + 122.0, "Begin")
+            }
+        }
+        1 => {
+            f.words_mid(sh, cx, mid - 220.0 + less, f.w - 40.0, "Choose your colours", 34.0, SHOW, th.strong)
+            f.words_mid(sh, cx, mid - 182.0 + less, f.w - 40.0, "These are a few of ${kuro.THEMES.len()}. ⌘T has them all.", 13.5, SANS, th.muted)
+            let each = 124.0
+            let high = 88.0
+            // In a small window they come a page at a time.
+            let page = cols * rows
+            let from = if f.s.set.theme < kuro.FIRST_THEMES { f.s.set.theme / page * page } else { 0 }
+            for i in from..std.num.min(from + page, kuro.FIRST_THEMES) {
+                let k = i - from
+                let b = box(cx - each * cols.to_f64() * 0.5 + (k % cols).to_f64() * each + 7.0, mid - 142.0 + less + (k / cols).to_f64() * (high + 22.0), each - 14.0, high - 22.0)
+                let on = i == f.s.set.theme
+                if on { f.slide_fill("dress", box(b.x - 6.0, b.y - 6.0, b.w + 12.0, b.h + 32.0), Fill { tint: kuro.mix(th.panel, th.accent, 0.26), corner: 13.0 }) }
+                f.little(mut sh, i, b)
+                f.words_mid(sh, b.x + b.w * 0.5, b.y + b.h + 16.0, each, kuro.THEMES[i].name, 11.5, MEDIUM, if on { th.strong } else { th.muted })
+                f.zone(b.grow(6.0), .Dress(i))
+            }
+            f.ahead(sh, mid + 198.0 - less, "This one")
+        }
+        _ => {
+            f.words_mid(sh, cx, mid - 200.0, f.w - 40.0, "Six keys to start with", 34.0, SHOW, th.strong)
+            f.words_mid(sh, cx, mid - 162.0, f.w - 40.0, "The mouse works too. ? shows all the others.", 13.5, SANS, th.muted)
+            let keys: [kuro.Hint; 6] = [kuro.Hint { keys: "Space", does: "Play, and rest" }, kuro.Hint { keys: "h  l", does: "Five seconds back, or on" }, kuro.Hint { keys: "g s", does: "The speed, from 0.05 to 100 times" }, kuro.Hint { keys: "t", does: "Precise: picture by picture" }, kuro.Hint { keys: "v", does: "Edit: cut, keep, save" }, kuro.Hint { keys: ":", does: "Everything there is to do" }]
+            for i in 0..6u64 {
+                let y = mid - 112.0 + i.to_f64() * 38.0
+                let b = box(cx - 190.0, y - 17.0, 380.0, 34.0)
+                f.fill(b, Fill { tint: kuro.mix(th.panel, th.text, 0.045), corner: 9.0 })
+                let _ = f.words(sh, b.x + 16.0, y, 300.0, keys[i].does, 13.0, SANS, th.text)
+                let _ = f.key(sh, b.x + b.w - 14.0 - key_wide(sh, keys[i].keys), y, keys[i].keys, th.panel)
+            }
+            f.ahead(sh, mid + 158.0, "Lights down")
+        }
+    }
+    for i in 0..kuro.WELCOME {
+        let on = i == f.s.step_at
+        let x = cx - 24.0 + i.to_f64() * 18.0
+        f.fill(box(if on { x - 4.0 } else { x }, f.h - 40.0, if on { 14.0 } else { 6.0 }, 6.0), Fill { tint: if on { th.accent } else { kuro.mix(th.ground, th.text, 0.22) }, corner: 3.0 })
+    }
+    let kw = f.key(sh, f.w - 24.0 - key_wide(sh, "Esc"), f.h - 37.0, "Esc", th.ground)
+    let tw = wide(sh, "Skip", 12.0, SANS)
+    let b = box(f.w - 32.0 - kw - tw, f.h - 51.0, tw + 50.0, 28.0)
+    let _ = f.words(sh, b.x, f.h - 37.0, 60.0, "Skip", 12.0, SANS, if f.hover(b) { th.strong } else { th.muted })
+    f.zone(b, .Outside)
+}
+
+/// The button that goes on, in the middle.
+fn Face.ahead(mut f: Face, sh: ui.Window, y: f64, t: str) needs { ui.WindowHost } { let n = wide(sh, t, 12.5, BOLD) + 30.0; let _ = f.button(sh, f.w * 0.5 + n * 0.5, y, t, true, .Yes) }

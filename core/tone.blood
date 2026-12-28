@@ -1,0 +1,109 @@
+/// Light and colour. What every colour becomes is put into one table, and both the screen and an export use it, so
+/// they can't differ.
+namespace kuro
+
+/// All from -100 to 100, and 0 is as it was.
+@derive(Copy, Eq)
+pub struct Tone { pub light: i64 = 0, pub contrast: i64 = 0, pub colour: i64 = 0, pub warmth: i64 = 0, pub look: u64 = 0 }
+
+pub const SLIDERS: [str; 4] = ["Exposure", "Contrast", "Saturation", "Warmth"]
+
+pub struct Look { pub name: str, pub note: str }
+pub const LOOKS: [Look; 7] = [
+    Look { name: "none", note: "As it was filmed" }
+    Look { name: "noir", note: "Black and white, with weight" }
+    Look { name: "silver", note: "Black and white, soft" }
+    Look { name: "faded", note: "Left in the sun" }
+    Look { name: "amber", note: "The last hour of the day" }
+    Look { name: "cold", note: "Blue shadows, clear air" }
+    Look { name: "vivid", note: "More of everything" }
+]
+
+pub fn Tone.is_plain(t: Tone) -> bool { t == Tone {} }
+pub fn Tone.get(t: Tone, i: u64) -> i64 { match i { 0 => t.light, 1 => t.contrast, 2 => t.colour, _ => t.warmth } }
+pub fn Tone.set(mut t: Tone, i: u64, v: i64) {
+    let c = std.num.clamp(v, -100, 100)
+    match i { 0 => t.light = c, 1 => t.contrast = c, 2 => t.colour = c, _ => t.warmth = c }
+}
+
+pub fn look_named(name: str) -> Option<u64> {
+    for i in 0..LOOKS.len() { if LOOKS[i].name == name.trim().lower() { return .Some(i) } }
+    .None
+}
+
+/// What one colour becomes. All from 0 to 1, as they are stored.
+pub fn Tone.of(t: Tone, r0: f64, g0: f64, b0: f64) -> (f64, f64, f64) {
+    let r = r0
+    let g = g0
+    let b = b0
+    if t.light != 0 {
+        // Stops of light: the ends stay where they are, so nothing is cut off.
+        let k = 2.0f64.pow(0.0 - t.light.to_f64() / 60.0)
+        r = r.pow(k); g = g.pow(k); b = b.pow(k)
+    }
+    if t.contrast != 0 {
+        let c = t.contrast.to_f64() / 100.0
+        r = bend(r, c); g = bend(g, c); b = bend(b, c)
+    }
+    if t.warmth != 0 {
+        let w = t.warmth.to_f64() / 100.0
+        let y = grey(r, g, b)
+        r *= 1.0 + 0.22 * w
+        g *= 1.0 + 0.03 * w
+        b *= 1.0 - 0.26 * w
+        // It gets warmer, not lighter.
+        let k = if grey(r, g, b) > 0.0001 { y / grey(r, g, b) } else { 1.0 }
+        r *= k; g *= k; b *= k
+    }
+    if t.colour != 0 {
+        let s = if t.colour > 0 { 1.0 + t.colour.to_f64() / 80.0 } else { 1.0 + t.colour.to_f64() / 100.0 }
+        let y = grey(r, g, b)
+        r = y + (r - y) * s; g = y + (g - y) * s; b = y + (b - y) * s
+    }
+    let (r2, g2, b2) = look(t.look, r, g, b)
+    (clampf(r2, 0.0, 1.0), clampf(g2, 0.0, 1.0), clampf(b2, 0.0, 1.0))
+}
+
+fn grey(r: f64, g: f64, b: f64) -> f64 { 0.2126 * r + 0.7152 * g + 0.0722 * b }
+
+/// Pulls light and dark apart about the middle, or together.
+fn bend(v: f64, c: f64) -> f64 {
+    let x = clampf(v, 0.0, 1.0)
+    if c > 0.0 { let s = x * x * (3.0 - 2.0 * x); x + (s - x) * c } else { 0.5 + (x - 0.5) * (1.0 + 0.7 * c) }
+}
+
+fn look(i: u64, r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let y = grey(r, g, b)
+    match i {
+        1 => { let v = bend(bend(0.35 * r + 0.55 * g + 0.10 * b, 0.6), 0.4); (v, v, v) }
+        2 => { let v = 0.04 + 0.92 * y; (v, v, v) }
+        3 => (0.09 + 0.83 * (y + (r - y) * 0.72), 0.08 + 0.82 * (y + (g - y) * 0.72), 0.10 + 0.76 * (y + (b - y) * 0.72))
+        4 => (r * 1.06 + 0.03 * (1.0 - r), g * 0.98 + 0.01, b * 0.80 + 0.02)
+        5 => (r * 0.92, g * 0.99 + 0.005, b * 1.02 + 0.045 * (1.0 - b))
+        6 => { let s = 1.35; (bend(y + (r - y) * s, 0.25), bend(y + (g - y) * s, 0.25), bend(y + (b - y) * s, 0.25)) }
+        _ => (r, g, b)
+    }
+}
+
+/// The table, `n` steps each way, red fastest, with a fourth number that is always 1.
+pub fn Tone.cube(t: Tone, n: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(n * n * n * 4)
+    let k = (n - 1).to_f64()
+    for b in 0..n { for g in 0..n { for r in 0..n {
+        let (x, y, z) = t.of(r.to_f64() / k, g.to_f64() / k, b.to_f64() / k)
+        out.push(x.to_f32()); out.push(y.to_f32()); out.push(z.to_f32()); out.push(1.0)
+    } } }
+    out
+}
+
+/// The same table as a file other programs read as well.
+pub fn Tone.cube_file(t: Tone, n: u64) -> str {
+    let c = t.cube(n)
+    let out = "TITLE \"Kuro\"\nLUT_3D_SIZE $n\n"
+    let i: u64 = 0
+    while i < c.len() {
+        out.push("${plain(c[i].to_f64())} ${plain(c[i + 1].to_f64())} ${plain(c[i + 2].to_f64())}\n")
+        i += 4
+    }
+    out
+}

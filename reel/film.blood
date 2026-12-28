@@ -1,0 +1,413 @@
+/// A film that is open: what is in it, and its pictures and sound, one after another.
+namespace reel
+
+pub struct Chapter { pub at: f64, pub name: str }
+
+/// One of the sounds or subtitles in a file.
+pub struct Track { pub index: i32, pub lang: str = "", pub title: str = "", pub codec: str = "", pub channels: u64 = 0, pub rate: u64 = 0, pub usual: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum Range { Plain, Pq, Hlg }
+
+/// What a file says about itself. Sizes are as it is meant to be seen: turned, and with square pixels.
+pub struct About {
+    pub kind: str = "", pub dur: f64 = 0.0, pub rate: u64 = 0, pub title: str = ""
+    pub w: f64 = 0.0, pub h: f64 = 0.0, pub fps: f64 = 0.0, pub codec: str = "", pub bits: u64 = 8, pub range: Range = .Plain
+    /// How far it has to be turned to be upright, and how many pixels are stored.
+    /// What the file doesn't say about its colours and has to be taken for granted, as FFmpeg would be told it.
+    pub dye: str = ""
+    pub turn: u64 = 0, pub px: u64 = 0, pub py: u64 = 0
+    pub sounds: Vec<Track> = [], pub words: Vec<Track> = [], pub chapters: Vec<Chapter> = []
+}
+
+/// Everything here is one of FFmpeg's or the Mac's own objects. Whoever opens a film shuts it.
+pub struct Film {
+    pub path: str
+    pub about: About
+    ctx: u64 = 0
+    video: i32 = -1
+    audio: i32 = -1
+    vdec: u64 = 0
+    adec: u64 = 0
+    chip: u64 = 0
+    pkt: u64 = 0
+    frame: u64 = 0
+    soft: u64 = 0
+    sizer: u64 = 0
+    mixer: u64 = 0
+    mixed_at: i32 = 0
+    mixed_of: i32 = 0
+    pool: u64 = 0
+    pool_w: u64 = 0
+    pool_h: u64 = 0
+    pool_kind: u64 = 0
+    vq: Vec<u64> = []
+    aq: Vec<u64> = []
+    vat: u64 = 0
+    aat: u64 = 0
+    start: f64 = 0.0
+    vbase: f64 = 0.0
+    abase: f64 = 0.0
+    /// Nothing more to read, and nothing more to come from each decoder.
+    dry: bool = false
+    vdone: bool = false
+    adone: bool = false
+    vtold: bool = false
+    atold: bool = false
+    /// Nobody hears it for now.
+    pub deaf: bool = false
+    /// Only pictures that stand by themselves are read, and none closer to the last than this.
+    pub bare: bool = false
+    pub apart: f64 = 0.0
+    read_to: f64 = -1.0e9
+    /// Whether the Mac's own chip decodes it.
+    pub on_chip: bool = false
+}
+
+fn stream(ctx: u64, i: i32) -> u64 needs { Av } { w64(w64(ctx, FMT_STREAMS), i.to_u64() * 8) }
+
+fn track(ctx: u64, i: i32) -> Track needs { Av } {
+    let s = stream(ctx, i)
+    let p = w64(s, ST_PAR)
+    let meta = w64(s, ST_META)
+    Track {
+        index: i, lang: tagged(meta, c"language"), title: tagged(meta, c"title"), codec: words(Av.name_of(w32(p, PAR_ID)))
+        channels: w32(p, PAR_LAYOUT + LAYOUT_N).to_u64(), rate: w32(p, PAR_RATE).to_u64(), usual: (w32(s, ST_DISPOSITION) & DISP_DEFAULT) != 0
+    }
+}
+
+/// How often it has to be turned right by a quarter, as phones write it.
+fn turned(par: u64) -> u64 needs { Av } {
+    let list = w64(par, PAR_SIDE)
+    for i in 0..w32(par, PAR_NB_SIDE).to_u64() {
+        let one = list + i * SIDE_SIZE
+        if w32(one, SIDE_TYPE) == SIDE_MATRIX {
+            let d = (0.0 - Av.turn(w64(one, SIDE_DATA))) / 90.0
+            if d.is_nan() { return 0 }
+            return ((d.round().to_i64() % 4 + 4) % 4).to_u64()
+        }
+    }
+    0
+}
+
+/// Opens a film for its pictures, its sound or both. `threads` is for decoders without a chip.
+pub fn Film.open(path: str, pictures: bool, sound: bool, threads: u64) -> Option<Film> needs { Av } {
+    Av.quiet(8)
+    let ctx: [u64; 1] = [0]
+    let none: [u64; 1] = [0]
+    let ok = provide { std.mem.Arena } {
+        let c = (try std.ffi.CStr.from_str(path)).ok()
+        if c is .Some(p) { Av.open(mut ctx, p, 0, mut none) >= 0 } else { false }
+    }
+    if !ok || ctx[0] == 0 { return .None }
+    let f = Film { path: path.clone(), about: About {}, ctx: ctx[0] }
+    if Av.look(f.ctx, 0) < 0 { f.shut(); return .None }
+    f.read_about()
+    if f.about.sounds.len() == 0 && f.video < 0 { f.shut(); return .None }
+    f.pkt = Av.packet()
+    f.frame = Av.frame()
+    f.soft = Av.frame()
+    if pictures && f.video >= 0 { f.open_pictures(threads) }
+    if sound && f.audio >= 0 { f.open_sound(f.audio) }
+    f.spare()
+    .Some(move f)
+}
+
+/// What is in a file, without opening more of it than that takes.
+pub fn probe(path: str) -> Option<About> needs { Av } {
+    let .Some(f) = Film.open(path, false, false, 1) else { return .None }
+    let a = f.about.clone()
+    f.shut()
+    .Some(move a)
+}
+
+fn Film.read_about(mut f: Film) needs { Av } {
+    let none: [u64; 1] = [0]
+    let c = f.ctx
+    let first = i64_at(c, FMT_START)
+    f.start = if first == NO_PTS { 0.0 } else { first.to_f64() / 1_000_000.0 }
+    let d = i64_at(c, FMT_DURATION)
+    f.about.dur = if d == NO_PTS || d < 0 { 0.0 } else { d.to_f64() / 1_000_000.0 }
+    f.about.rate = std.num.max(i64_at(c, FMT_RATE), 0).to_u64()
+    f.about.kind = words(w64(w64(c, FMT_INPUT), INPUT_NAME))
+    f.about.title = tagged(w64(c, FMT_META), c"title")
+    f.audio = Av.best(c, 1, -1, -1, mut none, 0)
+    for i in 0..w32(c, FMT_NB_STREAMS) {
+        let s = stream(c, i)
+        let kind = w32(w64(s, ST_PAR), PAR_TYPE)
+        if kind == 1 { f.about.sounds.push(track(c, i)) }
+        if kind == 3 { f.about.words.push(track(c, i)) }
+    }
+    for i in 0..w32(c, FMT_NB_CHAPTERS).to_u64() {
+        let ch = w64(w64(c, FMT_CHAPTERS), i * 8)
+        f.about.chapters.push(Chapter { at: std.f64.max(i64_at(ch, CHAP_START).to_f64() * ratio(ch, CHAP_BASE) - f.start, 0.0), name: tagged(w64(ch, CHAP_META), c"title") })
+    }
+    let v = Av.best(c, 0, -1, -1, mut none, 0)
+    if v < 0 { return }
+    let s = stream(c, v)
+    // The cover of a song is no film.
+    if (w32(s, ST_DISPOSITION) & DISP_ATTACHED) != 0 { return }
+    f.video = v
+    let p = w64(s, ST_PAR)
+    let w = w32(p, PAR_W)
+    let h = w32(p, PAR_H)
+    f.about.px = w.to_u64()
+    f.about.py = h.to_u64()
+    f.about.turn = turned(p)
+    f.about.fps = ratio(s, ST_FPS)
+    f.about.codec = words(Av.name_of(w32(p, PAR_ID)))
+    let desc = Av.sort_of(w32(p, PAR_FORMAT))
+    if desc != 0 { f.about.bits = w32(desc, DESC_DEPTH).to_u64() }
+    let trc = w32(p, PAR_TRC)
+    f.about.range = if trc == TRC_PQ { .Pq } else if trc == TRC_HLG { .Hlg } else { .Plain }
+    let usual = usual_colours(w, h)
+    let name = match usual { 1 => "bt709", 5 => "bt470bg", _ => "smpte170m" }
+    if w32(p, PAR_SPACE) == 2 { f.about.dye.push(":colorspace=$name") }
+    if w32(p, PAR_PRIM) == 2 { f.about.dye.push(":color_primaries=$name") }
+    if trc == 2 { f.about.dye.push(":color_trc=bt709") }
+    let sar = ratio(p, PAR_SAR)
+    let sw = w.to_f64() * (if sar > 0.0 { sar } else { 1.0 })
+    let sh = h.to_f64()
+    f.about.w = if f.about.turn % 2 == 1 { sh } else { sw }
+    f.about.h = if f.about.turn % 2 == 1 { sw } else { sh }
+}
+
+fn Film.open_pictures(mut f: Film, threads: u64) needs { Av } {
+    let s = stream(f.ctx, f.video)
+    let p = w64(s, ST_PAR)
+    f.vbase = ratio(s, ST_BASE)
+    let id = w32(p, PAR_ID)
+    let dev: [u64; 1] = [0]
+    if Av.chip(mut dev, HW_VT, 0, 0, 0) >= 0 { f.chip = dev[0] }
+    // FFmpeg's own AV1 only works with a chip that not every Mac has; dav1d works on all of them.
+    let dec = if id == CODEC_AV1 { Av.decoder_named(c"libdav1d") } else { Av.decoder(id) }
+    if dec == 0 { return }
+    f.vdec = Av.context(dec)
+    let _ = Av.settle(f.vdec, p)
+    if f.chip != 0 { set64(f.vdec, CTX_HW, Av.share(f.chip)) }
+    set32(f.vdec, CTX_THREADS, threads.to_i32())
+    let base: [i32; 2] = [w32(s, ST_BASE), w32(s, ST_BASE + 4)]
+    let _ = Av.put32(f.vdec + CTX_BASE, base, 8)
+    if Av.start(f.vdec, dec, 0) < 0 {
+        let one: [u64; 1] = [f.vdec]
+        Av.stop(mut one)
+        f.vdec = 0
+    }
+}
+
+fn Film.open_sound(mut f: Film, index: i32) needs { Av } {
+    if f.adec != 0 {
+        let one: [u64; 1] = [f.adec]
+        Av.stop(mut one)
+        f.adec = 0
+    }
+    f.audio = index
+    let s = stream(f.ctx, index)
+    let p = w64(s, ST_PAR)
+    f.abase = ratio(s, ST_BASE)
+    let dec = Av.decoder(w32(p, PAR_ID))
+    if dec == 0 { return }
+    f.adec = Av.context(dec)
+    let _ = Av.settle(f.adec, p)
+    set32(f.adec, CTX_THREADS, 1)
+    if Av.start(f.adec, dec, 0) < 0 {
+        let one: [u64; 1] = [f.adec]
+        Av.stop(mut one)
+        f.adec = 0
+    }
+}
+
+/// Has the file skip what nobody asked for.
+fn Film.spare(f: Film) needs { Av } {
+    for i in 0..w32(f.ctx, FMT_NB_STREAMS) {
+        let on = i == f.video && f.vdec != 0 || i == f.audio && f.adec != 0
+        set32(stream(f.ctx, i), ST_DISCARD, if on { SKIP_DEFAULT } else { SKIP_ALL })
+    }
+}
+
+/// Which pictures to leave out: 0 none, 1 those that no other one needs, 2 all that don't stand by themselves.
+fn Film.leave_out(mut f: Film, how: u64) needs { Av } { f.bare = how == 2; if f.vdec != 0 { set32(f.vdec, CTX_SKIP, if how == 0 { SKIP_DEFAULT } else if how == 1 { 8 } else { SKIP_NONKEY }) } }
+
+/// Decodes only the pictures that stand by themselves. For small pictures of a whole film.
+pub fn Film.only_keys(f: Film) needs { Av } { if f.vdec != 0 { set32(f.vdec, CTX_SKIP, SKIP_NONKEY) } }
+
+pub fn Film.has_pictures(f: Film) -> bool { f.vdec != 0 }
+pub fn Film.has_sound(f: Film) -> bool { f.adec != 0 }
+
+priv fn drop_packets(mut q: Vec<u64>, mut at: u64) needs { Av } {
+    while at < q.len() {
+        let one: [u64; 1] = [q[at]]
+        Av.packet_free(mut one)
+        at += 1
+    }
+    q.clear()
+    at = 0
+}
+
+pub fn Film.shut(mut f: Film) needs { Av } {
+    drop_packets(mut f.vq, mut f.vat)
+    drop_packets(mut f.aq, mut f.aat)
+    let one: [u64; 1] = [f.vdec]
+    if f.vdec != 0 { Av.stop(mut one) }
+    one = [f.adec]
+    if f.adec != 0 { Av.stop(mut one) }
+    one = [f.pkt]
+    if f.pkt != 0 { Av.packet_free(mut one) }
+    one = [f.frame]
+    if f.frame != 0 { Av.frame_free(mut one) }
+    one = [f.soft]
+    if f.soft != 0 { Av.frame_free(mut one) }
+    one = [f.chip]
+    if f.chip != 0 { Av.unshare(mut one) }
+    one = [f.mixer]
+    if f.mixer != 0 { Av.mixer_free(mut one) }
+    if f.sizer != 0 { Av.sizer_free(f.sizer) }
+    one = [f.ctx]
+    if f.ctx != 0 { Av.shut(mut one) }
+    f.vdec = 0; f.adec = 0; f.pkt = 0; f.frame = 0; f.soft = 0; f.chip = 0; f.mixer = 0; f.sizer = 0; f.ctx = 0
+}
+
+/// Goes to the last picture that stands by itself at or before `t`.
+pub fn Film.go(mut f: Film, t: f64) needs { Av } {
+    drop_packets(mut f.vq, mut f.vat)
+    drop_packets(mut f.aq, mut f.aat)
+    let at = std.f64.max(t, 0.0) + f.start
+    let main = if f.vdec != 0 { f.video } else { f.audio }
+    let base = if f.vdec != 0 { f.vbase } else { f.abase }
+    let units = if base > 0.0 { (at / base).floor().to_i64() } else { 0 }
+    if Av.seek(f.ctx, main, units, SEEK_BACK) < 0 { let _ = Av.seek(f.ctx, -1, (at * 1_000_000.0).to_i64(), SEEK_BACK) }
+    if f.vdec != 0 { Av.forget(f.vdec) }
+    if f.adec != 0 { Av.forget(f.adec) }
+    if f.mixer != 0 {
+        let one: [u64; 1] = [f.mixer]
+        Av.mixer_free(mut one)
+        f.mixer = 0
+    }
+    f.dry = false
+    f.read_to = -1.0e9
+    f.vdone = f.vdec == 0
+    f.adone = f.adec == 0
+    f.vtold = false
+    f.atold = false
+}
+
+/// Not every decoder leaves out what it is told to, so what isn't wanted doesn't get that far.
+fn Film.wanted(mut f: Film) -> bool needs { Av } {
+    if !f.bare { return true }
+    if (w32(f.pkt, PKT_FLAGS) & 1) == 0 { return false }
+    let pts = i64_at(f.pkt, PKT_PTS)
+    if pts == NO_PTS { return true }
+    let t = pts.to_f64() * f.vbase
+    if t < f.read_to + f.apart { return false }
+    f.read_to = t
+    true
+}
+
+/// Reads one packet into its line. False when there are none left.
+fn Film.pull(mut f: Film) -> bool needs { Av } {
+    if f.dry { return false }
+    let r = Av.read(f.ctx, f.pkt)
+    if r < 0 { f.dry = true; return false }
+    let i = w32(f.pkt, PKT_STREAM)
+    if i == f.video && f.vdec != 0 { if f.wanted() { f.vq.push(Av.packet_like(f.pkt)) } }
+    else if i == f.audio && f.adec != 0 && !f.deaf { f.aq.push(Av.packet_like(f.pkt)) }
+    Av.packet_clear(f.pkt)
+    true
+}
+
+priv fn next_of(mut q: Vec<u64>, mut at: u64) -> u64 {
+    if at >= q.len() { return 0 }
+    let p = q[at]
+    at += 1
+    // The line is shortened now and then, not every time.
+    if at > 256 { let rest = q.view_of()[at..].to_vec(); q = rest; at = 0 }
+    p
+}
+
+/// The next picture lies in `f.frame` then. False when there are none left.
+pub fn Film.next_picture(mut f: Film) -> bool needs { Av } {
+    if f.vdec == 0 { return false }
+    loop {
+        if f.vdone { return false }
+        let r = Av.take(f.vdec, f.frame)
+        if r >= 0 { f.on_chip = w32(f.frame, FR_FORMAT) == PIX_VT; return true }
+        if r != ERR_AGAIN { f.vdone = true; return false }
+        while f.vat >= f.vq.len() && f.pull() {}
+        let p = next_of(mut f.vq, mut f.vat)
+        if p == 0 {
+            if f.vtold { f.vdone = true; return false }
+            f.vtold = true
+            let _ = Av.give(f.vdec, 0)
+        } else {
+            let _ = Av.give(f.vdec, p)
+            let one: [u64; 1] = [p]
+            Av.packet_free(mut one)
+        }
+    }
+}
+
+/// When the picture is to be seen, and for how long.
+pub fn Film.picture_at(f: Film) -> (f64, f64) needs { Av } {
+    let pts = i64_at(f.frame, FR_PTS)
+    let d = i64_at(f.frame, FR_DUR).to_f64() * f.vbase
+    let long = if d > 0.0 && d < 2.0 { d } else if f.about.fps > 0.0 { 1.0 / f.about.fps } else { 0.04 }
+    (if pts == NO_PTS { 0.0 } else { pts.to_f64() * f.vbase - f.start }, long)
+}
+
+fn Film.next_sound(mut f: Film) -> bool needs { Av } {
+    if f.adec == 0 { return false }
+    loop {
+        if f.adone { return false }
+        let r = Av.take(f.adec, f.frame)
+        if r >= 0 { return true }
+        if r != ERR_AGAIN { f.adone = true; return false }
+        while f.aat >= f.aq.len() && f.pull() {}
+        let p = next_of(mut f.aq, mut f.aat)
+        if p == 0 {
+            if f.atold { f.adone = true; return false }
+            f.atold = true
+            let _ = Av.give(f.adec, 0)
+        } else {
+            let _ = Av.give(f.adec, p)
+            let one: [u64; 1] = [p]
+            Av.packet_free(mut one)
+        }
+    }
+}
+
+/// A bit of sound: left and right, one after the other, at `rate` a second.
+pub struct Sound { pub at: f64 = 0.0, pub rate: u64 = 0, pub pcm: Vec<f32> = [] }
+
+/// The next bit of sound, mixed down to two channels.
+pub fn Film.sound(mut f: Film) -> Option<Sound> needs { Av } {
+    if !f.next_sound() { return .None }
+    let rate = w32(f.frame, FR_RATE)
+    let fmt = w32(f.frame, FR_FORMAT)
+    let n = w32(f.frame, FR_N)
+    if rate <= 0 || n <= 0 { return .Some(Sound {}) }
+    let id = fmt * 64 + w32(f.frame, FR_LAYOUT + LAYOUT_N)
+    if f.mixer == 0 || f.mixed_at != rate || f.mixed_of != id {
+        let one: [u64; 1] = [f.mixer]
+        if f.mixer != 0 { Av.mixer_free(mut one) }
+        one = [0]
+        let two: [u64; 3] = [0, 0, 0]
+        Av.usual_layout(mut two, 2)
+        let _ = Av.mixer(mut one, two, SAMPLE_FLT, rate, f.frame + FR_LAYOUT, fmt, rate, 0, 0)
+        f.mixer = one[0]
+        if f.mixer == 0 || Av.mixer_start(f.mixer) < 0 { f.adone = true; return .None }
+        f.mixed_at = rate
+        f.mixed_of = id
+    }
+    let pcm: Vec<f32> = Vec.filled(n.to_u64() * 2, 0.0)
+    // The mixer wants to be told where to write, so it writes beside and that is copied.
+    let room = Av.room(n.to_u64() * 8)
+    let to: [u64; 1] = [room]
+    let got = Av.mix(f.mixer, to, n, w64(f.frame, FR_EXT), n)
+    if got > 0 { let _ = Av.copy_f(mut pcm, room, got.to_u64() * 8) }
+    Av.free_at(mut to)
+    let pts = i64_at(f.frame, FR_PTS)
+    Av.frame_clear(f.frame)
+    if got <= 0 { return .Some(Sound {}) }
+    pcm.truncate(got.to_u64() * 2)
+    .Some(Sound { at: if pts == NO_PTS { -1.0 } else { pts.to_f64() * f.abase - f.start }, rate: rate.to_u64(), pcm: move pcm })
+}

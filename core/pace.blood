@@ -1,0 +1,81 @@
+/// How fast a film is watched: from a twentieth of its speed to a hundred times it, in large steps and in fine ones.
+namespace kuro
+
+pub const SLOWEST: f64 = 0.05
+pub const FASTEST: f64 = 100.0
+/// The large steps.
+pub const PACES: [f64; 23] = [0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 16.0, 24.0, 32.0, 50.0, 75.0, 100.0]
+/// Those that have a name on the dial.
+pub const PACE_MARKS: [f64; 9] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 16.0, 100.0]
+/// Above this nothing is heard: it would only be noise.
+pub const HEARD: f64 = 8.0
+
+/// Where a speed is on the dial, from 0 to 1. Each time as fast is the same way further.
+pub fn pace_at(v: f64) -> f64 { (clampf(v, SLOWEST, FASTEST) / SLOWEST).ln() / (FASTEST / SLOWEST).ln() }
+pub fn pace_from(p: f64) -> f64 { round_pace(SLOWEST * ((FASTEST / SLOWEST).ln() * clampf(p, 0.0, 1.0)).exp()) }
+
+/// How much a fine step is at a speed.
+fn fine_pace(v: f64) -> f64 { if v < 0.1995 { 0.01 } else if v < 1.9995 { 0.05 } else if v < 4.9995 { 0.1 } else if v < 19.995 { 0.5 } else { 5.0 } }
+
+/// To the nearest fine step, so that a hand on the dial finds even numbers.
+fn round_pace(v: f64) -> f64 { let k = fine_pace(v); clampf(((v / k).round() * k * 1000.0).round() / 1000.0, SLOWEST, FASTEST) }
+
+/// 1×, 0.25×, 16×.
+pub fn pace_name(v: f64) -> str { "${hundredth(v)}×" }
+
+pub fn Session.set_pace(mut s: Session, v0: f64) {
+    let v = clampf(v0, SLOWEST, FASTEST)
+    if (s.pace - 1.0).abs() > 0.0001 { s.pace_was = s.pace }
+    if v == s.pace { s.rev += 1; return }
+    s.pace = v
+    s.asks.push(.Rate)
+    s.rev += 1
+}
+
+/// Says it, where the dial doesn't.
+fn Session.pace_said(mut s: Session) { if !(s.mode is .Speed) { s.say(if (s.pace - 1.0).abs() < 0.0001 { "Normal speed" } else { pace_name(s.pace) }) } }
+
+/// The next of the large steps, `n` times.
+pub fn Session.faster(mut s: Session, on: bool, n: u64) {
+    let v = s.pace
+    for _ in 0..std.num.min(n, PACES.len()) {
+        let next = v
+        if on { for p in PACES { if p > v + 0.0005 { next = p; break } } } else { for p in PACES { if p < v - 0.0005 { next = p } } }
+        v = next
+    }
+    s.set_pace(v)
+    s.pace_said()
+}
+
+pub fn Session.finer(mut s: Session, on: bool, n: u64) {
+    let v = s.pace
+    // Just under a border the smaller step counts on the way down.
+    for _ in 0..std.num.min(n, 400) { v = round_pace(if on { v + fine_pace(v) } else { v - fine_pace(v - 0.001) }) }
+    s.set_pace(v)
+    s.pace_said()
+}
+
+/// Normal speed, and back to what it was.
+pub fn Session.flip_pace(mut s: Session) { let to = if (s.pace - 1.0).abs() < 0.0001 { s.pace_was } else { 1.0 }; s.set_pace(to); s.pace_said() }
+
+/// The dial is open: a number is typed, or the hand goes along.
+fn Session.pacing(mut s: Session, k: Key) needs { std.sys.Fs } {
+    let c = k.ch
+    if c >= '0' && c <= '9' || c == '.' { if s.dialled.len() < 6 { s.dialled.push(std.text.from_scalar(c)) }; return }
+    let typed = std.mem.take(mut s.dialled)
+    match c {
+        ENTER => { if typed.is_empty() { s.mode = s.under } else { let v = std.num.parse_f64(typed) ?? 0.0; if v > 0.0 { s.set_pace(v) } } }
+        RUBOUT => { if !typed.is_empty() { s.dialled = typed[..typed.len() - 1].clone() } }
+        'h' | LEFT | '[' => s.finer(false, 1)
+        'l' | RIGHT | ']' => s.finer(true, 1)
+        'H' | 'j' | DOWN | '<' => s.faster(false, 1)
+        'L' | 'k' | UP | '>' => s.faster(true, 1)
+        '=' | 'r' | 'n' => s.set_pace(1.0)
+        't' | TAB => s.flip_pace()
+        ' ' => s.asks.push(.Play(!s.playing))
+        // What is only watched this fast is made this fast.
+        'w' => { let v = s.edit.speed * s.pace; s.mode = s.under; s.set_pace(1.0); s.run("speed ${plain(v)}") }
+        ESC | 'q' => { if typed.is_empty() { s.mode = s.under } }
+        _ => ()
+    }
+}

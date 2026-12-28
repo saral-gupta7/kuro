@@ -1,0 +1,217 @@
+/// Pictures on their way from a film to the screen: the Mac's own buffers, coloured the way the film says.
+namespace reel
+
+const NV12: u64 = 0x34323076
+const NV12_FULL: u64 = 0x34323066
+const P010: u64 = 0x78343230
+const P010_FULL: u64 = 0x78663230
+
+/// A stack of buffers that are used again and again.
+fn make_pool(w: u64, h: u64, kind: u64) -> u64 needs { Mac } {
+    let what = table()
+    put(what, "PixelFormatType", whole(kind))
+    put(what, "Width", whole(w))
+    put(what, "Height", whole(h))
+    put(what, "IOSurfaceProperties", table())
+    put(what, "MetalCompatibility", whole(1))
+    let out: [u64; 1] = [0]
+    let _ = Mac.pool(0, 0, what, mut out)
+    out[0]
+}
+
+fn from_pool(pool: u64) -> u64 needs { Mac } {
+    let out: [u64; 1] = [0]
+    if pool != 0 { let _ = Mac.pooled(0, pool, mut out) }
+    out[0]
+}
+
+/// Many files don't say which colours they mean. By their size, these are the usual ones.
+fn usual_colours(w: i32, h: i32) -> i32 { if h >= 720 || w >= 1280 { 1 } else if h == 576 { 5 } else { 6 } }
+
+fn Film.know_colours(f: Film) needs { Av } {
+    let fr = f.frame
+    let usual = usual_colours(w32(fr, FR_W), w32(fr, FR_H))
+    if w32(fr, FR_SPACE) == 2 { set32(fr, FR_SPACE, usual) }
+    if w32(fr, FR_PRIM) == 2 { set32(fr, FR_PRIM, usual) }
+    if w32(fr, FR_TRC) == 2 { set32(fr, FR_TRC, 1) }
+}
+
+/// The picture in `f.frame` as a buffer for the screen. Whoever asks drops it; 0 when it can't be had.
+fn Film.pixels(mut f: Film) -> u64 needs { Av, Mac } {
+    let fr = f.frame
+    f.know_colours()
+    if f.on_chip {
+        let p = w64(fr, FR_DATA + 24)
+        if p == 0 { return 0 }
+        let _ = Mac.keep(p)
+        let _ = Av.paint(0, p, fr)
+        return p
+    }
+    let w = w32(fr, FR_W)
+    let h = w32(fr, FR_H)
+    let fmt = w32(fr, FR_FORMAT)
+    let d = Av.sort_of(fmt)
+    if d == 0 || w <= 0 || h <= 0 { return 0 }
+    let deep = w32(d, DESC_DEPTH) > 8
+    let full = w32(fr, FR_RANGE) == RANGE_FULL && !words(w64(d, DESC_NAME)).starts_with("yuvj") && (w64(d, DESC_FLAGS) & FLAG_RGB.to_u64()) == 0
+    let kind = if deep { if full { P010_FULL } else { P010 } } else if full { NV12_FULL } else { NV12 }
+    if f.pool == 0 || f.pool_w != w.to_u64() || f.pool_h != h.to_u64() || f.pool_kind != kind {
+        if f.pool != 0 { Mac.drop(f.pool) }
+        f.pool = make_pool(w.to_u64(), h.to_u64(), kind)
+        f.pool_w = w.to_u64()
+        f.pool_h = h.to_u64()
+        f.pool_kind = kind
+    }
+    let p = from_pool(f.pool)
+    if p == 0 { return 0 }
+    f.sizer = Av.sizer(f.sizer, w, h, fmt, w, h, if deep { PIX_P010 } else { PIX_NV12 }, 4, 0, 0, 0)
+    if f.sizer == 0 { Mac.drop(p); return 0 }
+    let _ = Mac.lock(p, 0)
+    let to: [u64; 4] = [Mac.plane(p, 0), Mac.plane(p, 1), 0, 0]
+    let line: [i32; 4] = [Mac.plane_row(p, 0).to_i32(), Mac.plane_row(p, 1).to_i32(), 0, 0]
+    let _ = Av.size(f.sizer, fr + FR_DATA, fr + FR_LINE, 0, h, to, line)
+    let _ = Mac.unlock(p, 0)
+    // What was red, green and blue has become the usual kind of light and colour on the way.
+    if (w64(d, DESC_FLAGS) & FLAG_RGB.to_u64()) != 0 { set32(fr, FR_SPACE, 5) }
+    let _ = Av.paint(0, p, fr)
+    p
+}
+
+fn Film.drain_pool(mut f: Film) needs { Mac } { if f.pool != 0 { Mac.drop(f.pool); f.pool = 0 } }
+
+/// A picture turned right by `turn` quarters.
+pub fn turned_by(i: image.Image, turn: u64) -> image.Image {
+    if turn % 4 == 0 { return i.clone() }
+    let w = i.w.to_u64()
+    let h = i.h.to_u64()
+    let (nw, nh) = if turn % 2 == 1 { (h, w) } else { (w, h) }
+    let out: Vec<u8> = Vec.filled(nw * nh * 4, 0)
+    for y in 0..nh {
+        for x in 0..nw {
+            let (sx, sy) = match turn % 4 { 1 => (y, h - 1 - x), 2 => (w - 1 - x, h - 1 - y), _ => (w - 1 - y, x) }
+            let a = (sy * w + sx) * 4
+            let b = (y * nw + x) * 4
+            for k in 0..4u64 { out[b + k] = i.pixels[a + k] }
+        }
+    }
+    image.Image { w: nw.to_u32(), h: nh.to_u32(), pixels: move out }
+}
+
+/// Looks into a film without playing it: for small pictures, for pictures of one moment, and for reading what is in them.
+pub struct Peek { pub film: Film }
+
+pub fn Peek.open(path: str, keys: bool) -> Option<Peek> needs { Av } {
+    let .Some(f) = Film.open(path, true, false, 2) else { return .None }
+    if !f.has_pictures() { f.shut(); return .None }
+    if keys { f.only_keys() }
+    .Some(Peek { film: move f })
+}
+
+pub fn Peek.shut(mut p: Peek) needs { Av, Mac } { p.film.drain_pool(); p.film.shut() }
+
+/// The picture at `t`, no wider or taller than `most` (0 is as it is), upright and with square pixels. A peek that
+/// only knows keys gives the one before.
+pub fn Peek.at(mut p: Peek, t: f64, most: u64, exact: bool) -> Option<image.Image> needs { Av, Mac } {
+    let pool = Mac.hold()
+    p.film.go(t)
+    let pix: u64 = 0
+    while p.film.next_picture() {
+        let (at, long) = p.film.picture_at()
+        if pix != 0 { Mac.drop(pix) }
+        pix = p.film.pixels()
+        Av.frame_clear(p.film.frame)
+        if !exact || at + long > t + 0.0005 { break }
+    }
+    let out = if pix != 0 { small(pix, p.film.about, most) } else { .None }
+    if pix != 0 { Mac.drop(pix) }
+    Mac.free(pool)
+    out
+}
+
+fn small(pix: u64, a: About, most: u64) -> Option<image.Image> needs { Mac } {
+    let got: [u64; 1] = [0]
+    if Mac.drawn(pix, 0, mut got) != 0 || got[0] == 0 { return .None }
+    // As it lies in the file, before it is turned.
+    let (fw, fh) = if a.turn % 2 == 1 { (a.h, a.w) } else { (a.w, a.h) }
+    let k = if most == 0 { 1.0 } else { std.f64.min(most.to_f64() / std.f64.max(fw, fh), 1.0) }
+    let w = std.num.max((fw * k).round().to_u64(), 1)
+    let h = std.num.max((fh * k).round().to_u64(), 1)
+    let px: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
+    let ctx = Mac.canvas(mut px, w, h, 8, w * 4, sp, 5)
+    if ctx != 0 { Mac.lay(ctx, 0.0, 0.0, w.to_f64(), h.to_f64(), got[0]); Mac.drop(ctx) }
+    if sp != 0 { Mac.drop(sp) }
+    Mac.unhold(got[0])
+    let i: u64 = 3
+    while i < px.len() { px[i] = 255; i += 4 }
+    let img = image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move px }
+    .Some(if a.turn == 0 { move img } else { turned_by(img, a.turn) })
+}
+
+/// Pictures `from` up to `to`, every `each`th of them, small: for a strip on which each one can be told apart. Which
+/// picture it is comes first.
+pub fn Peek.some(mut p: Peek, from: u64, n: u64, each: u64, most: u64) -> Vec<(u64, image.Image)> needs { Av, Mac } {
+    let out: Vec<(u64, image.Image)> = []
+    let fps = p.film.about.fps
+    if fps <= 0.0 { return out }
+    let pool = Mac.hold()
+    p.film.go((from.to_f64() + 0.5) / fps)
+    while p.film.next_picture() {
+        let (at, _) = p.film.picture_at()
+        let k = std.f64.max(at * fps + 0.02, 0.0).floor().to_u64()
+        if k >= from + n * each { Av.frame_clear(p.film.frame); break }
+        if k >= from && (k - from) % each == 0 {
+            let pix = p.film.pixels()
+            if pix != 0 { if small(pix, p.film.about, most) is .Some(i) { out.push((k, i.clone())) }; Mac.drop(pix) }
+        }
+        Av.frame_clear(p.film.frame)
+        if out.len() >= n { break }
+    }
+    Mac.free(pool)
+    out
+}
+
+/// The light a picture throws: the mean of its colours, 6 places by 3. Only a few rows are looked at. False when it
+/// can't be told.
+fn light_of(pix: u64, mut out: [f32; 54]) -> bool needs { Av, Mac } {
+    let kind = Mac.sort(pix).to_u64()
+    let deep = kind == P010 || kind == P010_FULL
+    if !deep && kind != NV12 && kind != NV12_FULL { return false }
+    if Mac.lock(pix, 1) != 0 { return false }
+    let (y0, c0) = (Mac.plane(pix, 0), Mac.plane(pix, 1))
+    let (yr, cr) = (Mac.plane_row(pix, 0), Mac.plane_row(pix, 1))
+    let (cw, ch) = (Mac.plane_wide(pix, 1), Mac.plane_tall(pix, 1))
+    let ok = y0 != 0 && c0 != 0 && cw >= 12 && ch >= 6
+    if ok {
+        let size: u64 = if deep { 2 } else { 1 }
+        let ys: Vec<u8> = Vec.filled(cw * 2 * size, 0)
+        let cs: Vec<u8> = Vec.filled(cw * 2 * size, 0)
+        // Of two bytes the second says the most.
+        let high = size - 1
+        let full = kind == NV12_FULL || kind == P010_FULL
+        for gy in 0..3u64 {
+            let sum: [f64; 18] = [0.0; 18]
+            let rows: u64 = 5
+            for q in 0..rows {
+                let row = (gy * ch + (q * 2 + 1) * ch / (rows * 2)) / 3
+                let _ = Av.copy(mut ys, y0 + std.num.min(row * 2, Mac.plane_tall(pix, 0) - 1) * yr, std.num.min(cw * 2 * size, yr))
+                let _ = Av.copy(mut cs, c0 + std.num.min(row, ch - 1) * cr, std.num.min(cw * 2 * size, cr))
+                for gx in 0..6u64 {
+                    for k in 0..8u64 {
+                        let x = (gx * cw + (k * 2 + 1) * cw / 16) / 6
+                        let y = ys[x * 2 * size + high].to_f64()
+                        let u = cs[x * 2 * size + high].to_f64() - 128.0
+                        let v = cs[(x * 2 + 1) * size + high].to_f64() - 128.0
+                        let l = if full { y } else { (y - 16.0) * 1.164 }
+                        sum[gx * 3] += l + 1.79 * v
+                        sum[gx * 3 + 1] += l - 0.21 * u - 0.53 * v
+                        sum[gx * 3 + 2] += l + 2.11 * u
+                    }
+                }
+            }
+            for i in 0..18u64 { out[gy * 18 + i] = std.f64.max(std.f64.min(sum[i] / (rows * 8).to_f64(), 255.0), 0.0).to_f32() }
+        }
+    }
+    let _ = Mac.unlock(pix, 1)
+    ok
+}

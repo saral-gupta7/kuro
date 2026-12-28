@@ -1,0 +1,108 @@
+/// Subtitles: read, searched, moved, and written again for a film that was cut.
+namespace kuro
+
+pub struct Cue { pub from: f64, pub to: f64, pub text: str }
+
+fn untagged(t: str) -> str {
+    let out = ""
+    let inside = false
+    let brace = false
+    let from: u64 = 0
+    for i in 0..t.len() {
+        let c = t.byte(i)
+        if !inside && !brace && (c == '<' || c == '{' && i + 1 < t.len() && t.byte(i + 1) == '\\') {
+            out.push(t[from..i])
+            if c == '<' { inside = true } else { brace = true }
+        } else if inside && c == '>' || brace && c == '}' { inside = false; brace = false; from = i + 1 }
+    }
+    if !inside && !brace { out.push(t[from..]) }
+    out.replace("\\N", "\n").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim()
+}
+
+/// Reads SubRip and WebVTT.
+pub fn read_cues(raw: str) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    let text = raw.replace("\r", "")
+    let from = -1.0
+    let to = 0.0
+    let said = ""
+    for l in text.split("\n") {
+        if l.contains(" --> ") {
+            let p = l.split(" --> ")
+            let end = p[1].trim().split(" ")
+            let a = read_time(p[0]) ?? -1.0
+            let b = read_time(end[0]) ?? -1.0
+            if a >= 0.0 && b > a { from = a; to = b; said = "" }
+        } else if from >= 0.0 {
+            if l.trim().is_empty() {
+                let t = untagged(said)
+                if !t.is_empty() { out.push(Cue { from, to, text: t }) }
+                from = -1.0
+            } else { if !said.is_empty() { said.push("\n") }; said.push(l) }
+        }
+    }
+    if from >= 0.0 { let t = untagged(said); if !t.is_empty() { out.push(Cue { from, to, text: t }) } }
+    out.sort_by { a, b => if a.from < b.from { .Less } else if a.from > b.from { .Greater } else { .Equal } }
+    out
+}
+
+/// What is said at a moment, or nothing.
+pub fn said_at(cues: [Cue], t: f64) -> str {
+    let out = ""
+    for c in cues {
+        if c.from > t { break }
+        if t < c.to { if !out.is_empty() { out.push("\n") }; out.push(c.text) }
+    }
+    out
+}
+
+/// The line that begins before `t`, or after it.
+pub fn next_cue(cues: [Cue], t: f64, on: bool) -> Option<f64> {
+    if on { for c in cues { if c.from > t + 0.05 { return .Some(c.from) } }; return .None }
+    let best = -1.0
+    for c in cues { if c.from < t - 0.6 { best = c.from } }
+    if best < 0.0 { .None } else { .Some(best) }
+}
+
+/// The subtitles of file 0 for the film as it is cut, and moved by `shift`.
+pub fn cut_cues(cues: [Cue], clips: [Clip], shift: f64) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    let at = 0.0
+    for c in clips {
+        if c.file == 0 {
+            for q in cues {
+                let a = std.f64.max(q.from + shift, c.from)
+                let b = std.f64.min(q.to + shift, c.to)
+                if b - a > 0.04 {
+                    let from = at + a - c.from
+                    let n = out.len()
+                    // One line over a seam stays one line.
+                    if n > 0 && out[n - 1].text == q.text && (out[n - 1].to - from).abs() < 0.01 { out[n - 1].to = at + b - c.from }
+                    else { out.push(Cue { from, to: at + b - c.from, text: q.text.clone() }) }
+                }
+            }
+        }
+        at += c.len()
+    }
+    out
+}
+
+pub fn write_cues(cues: [Cue]) -> str {
+    let out = ""
+    for i in 0..cues.len() { out.push("${i + 1}\n${stamp(cues[i].from, ",")} --> ${stamp(cues[i].to, ",")}\n${cues[i].text}\n\n") }
+    out
+}
+
+/// Lines with all the words in them, wherever they stand.
+pub fn find_cues(cues: [Cue], want: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let all = want.lower().trim().split(" ")
+    if want.trim().is_empty() { return out }
+    for i in 0..cues.len() {
+        let t = cues[i].text.lower().replace("\n", " ")
+        let ok = true
+        for w in all { if !t.contains(w) { ok = false } }
+        if ok { out.push(i) }
+    }
+    out
+}

@@ -1,0 +1,92 @@
+namespace reel
+
+const FILMS: str = "out/films"
+
+test "every kind of film opens" {
+    provide { Av } {
+        let all = ["steps.mp4", "h264.mp4", "hevc10.mkv", "hdr10.mkv", "hlg.mp4", "vp9.webm", "av1.mp4", "prores.mov", "mpeg4.avi", "wmv.wmv", "mpeg2.ts", "flv.flv", "turned.mp4", "surround.mkv", "talk.mkv"]
+        for n in all {
+            let got = Film.open("$FILMS/$n", true, true, 4)
+            assert got is .Some(_)
+            if move got is .Some(f) {
+                assert f.has_pictures()
+                let last = -1.0
+                let some = true
+                for _ in 0..40u64 {
+                    if !f.next_picture() { some = false; break }
+                    let (at, long) = f.picture_at()
+                    assert at > last && long > 0.02 && long < 0.06
+                    last = at
+                }
+                assert some && last > 1.2 && last < 1.8
+                if f.has_sound() {
+                    let n2: u64 = 0
+                    for _ in 0..30u64 { if f.sound() is .Some(s) { n2 += s.pcm.len() } }
+                    assert n2 > 20000
+                }
+                f.shut()
+            }
+        }
+    }
+}
+
+test "what a film says about itself" {
+    provide { Av } {
+        if probe("$FILMS/talk.mkv") is .Some(a) {
+            assert a.w == 1280.0 && a.h == 720.0 && a.fps == 30.0 && a.codec == "h264" && a.title == "Talk"
+            assert (a.dur - 6.0).abs() < 0.1
+            assert a.words.len() == 2 && a.words[1].lang == "ger" && a.sounds.len() == 1 && a.sounds[0].rate == 48000
+            assert a.chapters.len() == 2 && a.chapters[1].name == "Morning" && a.chapters[1].at == 4.0
+        } else { assert false }
+        if probe("$FILMS/turned.mp4") is .Some(a) { assert a.w == 720.0 && a.h == 1280.0 && a.turn == 1 } else { assert false }
+        if probe("$FILMS/hdr10.mkv") is .Some(a) { assert a.range is .Pq && a.bits == 10 && a.w == 3840.0 } else { assert false }
+        if probe("$FILMS/hlg.mp4") is .Some(a) { assert a.range is .Hlg } else { assert false }
+        if probe("$FILMS/surround.mkv") is .Some(a) { assert a.sounds[0].channels == 6 } else { assert false }
+        assert probe("$FILMS/nothing.mp4") is .None
+        assert probe("$FILMS/en.srt") is .None
+    }
+}
+
+test "going to a place" {
+    provide { Av } {
+        let .Some(f) = Film.open("$FILMS/steps.mp4", true, true, 2) else { assert false; return }
+        for t in [3.0f64, 0.5, 2.0, 0.0] {
+            f.go(t)
+            assert f.next_picture()
+            let (at, _) = f.picture_at()
+            assert at <= t && t - at <= 2.001
+        }
+        f.shut()
+    }
+}
+
+test "a picture of one moment is the right one" {
+    provide { Av, Mac } {
+        // Picture n of this film is 30 + 2n light, on a scale from 16 to 235.
+        let .Some(p) = Peek.open("$FILMS/steps.mp4", false) else { assert false; return }
+        for n in [0u64, 1, 23, 47, 48, 95] {
+            let got = p.at((n.to_f64() + 0.5) / 24.0, 0, true)
+            if got is .Some(i) {
+                assert i.w == 320 && i.h == 180
+                // The grey scale of the screen is not that of the film, but it goes up with it.
+                let v = i.pixels[4 * (90 * 320 + 160)].to_i64()
+                let want = ((30 + 2 * n).to_f64() - 16.0) / 219.0
+                let seen = v.to_f64() / 255.0
+                assert (seen - want).abs() < 0.06
+            } else { assert false }
+        }
+        p.shut()
+        let .Some(q) = Peek.open("$FILMS/turned.mp4", true) else { assert false; return }
+        if q.at(1.0, 160, false) is .Some(i) { assert i.w == 90 && i.h == 160 } else { assert false }
+        q.shut()
+        for f in ["hdr10.mkv", "hlg.mp4", "av1.mp4", "prores.mov", "wmv.wmv"] {
+            let .Some(k) = Peek.open("$FILMS/$f", true) else { assert false; return }
+            if k.at(3.0, 200, false) is .Some(i) {
+                let lit: u64 = 0
+                for b in i.pixels { lit += b.to_u64() }
+                assert i.w == 200 && lit / i.pixels.len() > 90
+            } else { assert false }
+            k.shut()
+        }
+    }
+}

@@ -1,0 +1,152 @@
+/// Precise: goes through a film picture by picture, or by any step from there to ten minutes, and marks where a stretch
+/// begins and ends to the picture.
+namespace kuro
+
+pub struct Stride { pub name: str, pub secs: f64 = 0.0, pub pics: u64 = 0 }
+
+/// From the finest on. In something without pictures the first two are a thousandth and a hundredth of a second.
+pub const STRIDES: [Stride; 9] = [
+    Stride { name: "1 picture", pics: 1 }
+    Stride { name: "5 pictures", pics: 5 }
+    Stride { name: "0.1 s", secs: 0.1 }
+    Stride { name: "0.5 s", secs: 0.5 }
+    Stride { name: "1 s", secs: 1.0 }
+    Stride { name: "5 s", secs: 5.0 }
+    Stride { name: "10 s", secs: 10.0 }
+    Stride { name: "1 min", secs: 60.0 }
+    Stride { name: "10 min", secs: 600.0 }
+]
+
+fn Session.pictured(s: Session) -> bool { s.facts.w > 0.0 && s.facts.fps > 0.0 }
+
+pub fn Session.stride_name(s: Session, i: u64) -> str { if s.pictured() { STRIDES[i].name.clone() } else if i == 0 { "1 ms" } else if i == 1 { "10 ms" } else { STRIDES[i].name.clone() } }
+
+/// How long a step is, in seconds.
+pub fn Session.stride_of(s: Session, i: u64) -> f64 { let q = STRIDES[i]; if q.pics == 0 { q.secs } else if s.pictured() { q.pics.to_f64() * s.frame() } else if i == 0 { 0.001 } else { 0.01 } }
+
+/// The number of the picture at `t`, counted from 1, and how many there are.
+pub fn Session.picture_no(s: Session, t: f64) -> u64 { (std.f64.max(t, 0.0) / s.frame() + 0.02).floor().to_u64() + 1 }
+pub fn Session.pictures(s: Session) -> u64 { std.num.max((s.dur() / s.frame() + 0.02).floor().to_u64(), 1) }
+/// The middle of picture `n`: however times are rounded, that is in it.
+pub fn Session.time_of(s: Session, n: u64) -> f64 { (std.num.max(n, 1).to_f64() - 0.5) * s.frame() }
+
+/// 0:01:05:12, the last being the picture; without pictures thousandths.
+pub fn Session.timecode(s: Session, t: f64) -> str {
+    if !s.pictured() { let q = stamp(t, "."); return q[1..].clone() }
+    let per = std.num.max(s.facts.fps.round().to_u64(), 1)
+    let n = s.picture_no(t) - 1
+    // Counted in pictures, as an editing table does.
+    let secs = n / per
+    "${secs / 3600}:${two(secs / 60 % 60)}:${two(secs % 60)}:${two(n % per)}"
+}
+
+/// Reads a place in this film: a time, 120f for a picture, 0:01:05:12 with the picture last, and any of them with
+/// + or - in front for a way from here.
+pub fn Session.where_is(s: Session, t0: str) -> Option<f64> {
+    let t = t0.trim()
+    if t.is_empty() { return .None }
+    if t.starts_with("+") || t.starts_with("-") {
+        let rest = t[1..].clone()
+        let by = if rest.ends_with("f") { (std.num.parse_f64(rest[..rest.len() - 1]) ?? -1.0) * s.frame() } else { read_time(rest) ?? -1.0 }
+        if by < 0.0 { return .None }
+        return .Some(s.now + (if t.starts_with("-") { 0.0 - by } else { by }))
+    }
+    if t.ends_with("f") {
+        let n = std.num.parse_u64(t[..t.len() - 1]) ?? 0
+        return if n > 0 { .Some(s.time_of(n)) } else { .None }
+    }
+    let p = t.split(":")
+    if p.len() == 4 && s.pictured() {
+        let q = read_time("${p[0]}:${p[1]}:${p[2]}") ?? -1.0
+        let f = std.num.parse_u64(p[3]) ?? 99999
+        if q < 0.0 || f >= 1000 { return .None }
+        return .Some(s.time_of(q.to_u64() * std.num.max(s.facts.fps.round().to_u64(), 1) + f + 1))
+    }
+    read_time(t)
+}
+
+fn Session.start_fine(mut s: Session) {
+    if !(s.mode is .Fine) { s.mode = .Fine; s.asks.push(.Play(false)); if s.fine_span <= 0.0 { s.fit_span() } }
+    s.rev += 1
+}
+
+/// The strip shows about sixty steps.
+fn Session.fit_span(mut s: Session) { s.fine_span = clampf(s.stride_of(s.stride) * 60.0, s.stride_of(0) * 12.0, std.f64.max(s.dur() * 1.2, 1.0)) }
+
+pub fn Session.set_stride(mut s: Session, i: u64) { s.stride = std.num.min(i, STRIDES.len() - 1); s.fit_span(); s.rev += 1 }
+
+pub fn Session.zoom_fine(mut s: Session, k: f64) {
+    s.fine_span = clampf(s.fine_span * k, s.stride_of(0) * 12.0, std.f64.max(s.dur() * 1.2, 1.0))
+    s.rev += 1
+}
+
+/// `n` steps on, or back.
+pub fn Session.stride_by(mut s: Session, n: i64) {
+    let q = STRIDES[s.stride]
+    if q.pics > 0 && s.pictured() { s.by_pictures(n * q.pics.to_i64()) } else { s.go(s.now + n.to_f64() * s.stride_of(s.stride), true) }
+}
+
+/// Whole pictures. A few of them the player counts by itself.
+pub fn Session.by_pictures(mut s: Session, n: i64) {
+    if n.abs() <= 3 { s.asks.push(.Step(n)); s.now = clampf(s.now + n.to_f64() * s.frame(), 0.0, s.dur()); s.rev += 1; return }
+    let to = s.picture_no(s.now).to_i64() + n
+    s.go(s.time_of(if to < 1 { 1 } else { std.num.min(to.to_u64(), s.pictures()) }), true)
+}
+
+/// The stretch between the two marks, when both are there.
+pub fn Session.fine_part(s: Session) -> Option<(f64, f64)> { if s.fine_a >= 0.0 && s.fine_b > s.fine_a { .Some((s.fine_a, s.fine_b)) } else { .None } }
+
+/// Where the picture that is seen begins: a stretch starts there, and ends where the last one is over.
+fn Session.edge(s: Session, after: bool) -> f64 {
+    if !s.pictured() { return s.now }
+    clampf((s.picture_no(s.now) - (if after { 0 } else { 1 })).to_f64() * s.frame(), 0.0, s.dur())
+}
+
+fn Session.finely(mut s: Session, k: Key) needs { std.sys.Fs } {
+    if s.replaying == 0 { s.typed.push(k) }
+    if s.gathers(k) { return }
+    if k.ctrl { if k.ch == 'r' { s.step_back(true) }; s.clear(); return }
+    let n = std.num.min(s.times(), 100_000).to_i64()
+    match k.ch {
+        'h' | LEFT => s.stride_by(0 - n)
+        'l' | RIGHT => s.stride_by(n)
+        'H' => s.stride_by(-10 * n)
+        'L' => s.stride_by(10 * n)
+        ',' => s.by_pictures(0 - n)
+        ';' => s.by_pictures(n)
+        'j' | DOWN | '-' => s.set_stride(s.stride + n.to_u64())
+        'k' | UP | '+' => s.set_stride(s.stride - std.num.min(s.stride, n.to_u64()))
+        // A number and G is a picture, as it is a line in Vim.
+        'G' => s.go(if s.counted { s.time_of(s.count) } else { s.dur() }, true)
+        'i' => { let t = s.edge(false); s.fine_a = t; if s.fine_b <= t { s.fine_b = -1.0 }; s.say("It begins here  ·  ${s.timecode(t)}") }
+        'o' => { let t = s.edge(true); s.fine_b = t; if s.fine_a >= t { s.fine_a = -1.0 }; if s.fine_a < 0.0 { s.fine_a = 0.0 }; s.say("${lasting(s.fine_b - s.fine_a)}, ${s.pictures_in(s.fine_a, s.fine_b)}") }
+        'x' => { s.fine_a = -1.0; s.fine_b = -1.0 }
+        'd' | 'y' | 'c' | 'v' | ENTER => {
+            if s.fine_part() is .Some((a, b)) {
+                let what = if k.ch == ENTER { 'v' } else { k.ch }
+                s.op = what
+                s.operate(a, b)
+                if what == 'd' { s.fine_a = -1.0; s.fine_b = -1.0 }
+                return
+            }
+            if k.ch == 'y' { let t = s.timecode(s.now); s.asks.push(.CopyText(t)) } else if k.ch == 'v' { s.mode = .Watch; s.start_edit_here() } else { s.say("i and o mark where it begins and ends") }
+        }
+        ' ' => s.asks.push(.Play(!s.playing))
+        '>' | '<' => s.faster(k.ch == '>', s.times())
+        's' => s.asks.push(.Frame(""))
+        'u' => s.step_back(false)
+        'g' => { s.wait = .G; return }
+        'm' => { s.wait = .Mark; return }
+        '\'' | '`' => { s.wait = .Go; return }
+        ':' | '/' => s.ask_menu("")
+        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
+        ESC | 't' | 'q' => s.mode = .Watch
+        _ => {
+            if (k.ch == 'w' || k.ch == 'b' || k.ch == 'e') && !s.scenes_known { let all = "keys ${std.text.from_scalar(k.ch)}"; s.clear(); let _ = s.need_scenes(all); return }
+            if s.motion(k) is .Some(t) { s.go(t, true) }
+        }
+    }
+    s.clear()
+}
+
+fn Session.pictures_in(s: Session, a: f64, b: f64) -> str { if !s.pictured() { return "${stamp(b - a, ".")}" }; let n = ((b - a) / s.frame()).round().to_u64(); if n == 1 { "1 picture" } else { "$n pictures" } }

@@ -1,0 +1,102 @@
+/// Words in pictures: read out of them, and written into them. All of it happens on this computer.
+namespace reel
+
+/// Everything that is written in a picture, line by line.
+pub fn words_in(i: image.Image) -> str needs { Mac } {
+    let pool = Mac.hold()
+    let px = i.pixels.clone()
+    let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
+    let ctx = Mac.canvas(mut px, i.w.to_u64(), i.h.to_u64(), 8, i.w.to_u64() * 4, sp, 5)
+    let img = if ctx != 0 { Mac.shot(ctx) } else { 0 }
+    let out = ""
+    if img != 0 && px.len() > 0 {
+        let want = Mac.ask(Mac.ask(Mac.kind(c"VNRecognizeTextRequest"), Mac.name(c"new")), Mac.name(c"autorelease"))
+        let _ = Mac.one(want, Mac.name(c"setAutomaticallyDetectsLanguage:"), 1)
+        let look = Mac.ask(Mac.two(Mac.ask(Mac.kind(c"VNImageRequestHandler"), Mac.name(c"alloc")), Mac.name(c"initWithCGImage:options:"), img, table()), Mac.name(c"autorelease"))
+        let _ = Mac.two(look, Mac.name(c"performRequests:error:"), Mac.one(Mac.kind(c"NSArray"), Mac.name(c"arrayWithObject:"), want), 0)
+        let all = Mac.ask(want, Mac.name(c"results"))
+        for k in 0..Mac.ask(all, Mac.name(c"count")) {
+            let best = Mac.one(Mac.one(all, Mac.name(c"objectAtIndex:"), k), Mac.name(c"topCandidates:"), 1)
+            if Mac.ask(best, Mac.name(c"count")) == 0 { continue }
+            if !out.is_empty() { out.push("\n") }
+            out.push(ours(Mac.ask(Mac.one(best, Mac.name(c"objectAtIndex:"), 0), Mac.name(c"string"))))
+        }
+        Mac.unhold(img)
+    }
+    if ctx != 0 { Mac.drop(ctx) }
+    if sp != 0 { Mac.drop(sp) }
+    Mac.free(pool)
+    out
+}
+
+/// Subtitles as a clear picture, `w` by `h`, the words at the bottom in the middle: white, with a dark edge.
+pub fn words_drawn(text: str, w: u64, h: u64, size: f64) -> image.Image needs { Mac } {
+    let px: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let pool = Mac.hold()
+    let sp = Mac.space(theirs("kCGColorSpaceSRGB"))
+    let ctx = if text.is_empty() { 0 } else { Mac.canvas(mut px, w, h, 8, w * 4, sp, 1) }
+    if ctx != 0 {
+        let lines = text.split("\n").len()
+        // A long line needs the room of two.
+        let tall = std.f64.min(size * 1.25 * (lines.to_f64() * 2.0 + 0.5), h.to_f64())
+        for edge in 0..2u64 {
+            let how = table()
+            put(how, "NSFont", font(size))
+            put(how, "NSColor", Mac.ask(Mac.kind(c"NSColor"), if edge == 0 { Mac.name(c"blackColor") } else { Mac.name(c"whiteColor") }))
+            if edge == 0 { put(how, "NSStrokeColor", Mac.ask(Mac.kind(c"NSColor"), Mac.name(c"blackColor"))); put(how, "NSStrokeWidth", number(-14.0)) }
+            let said = Mac.ask(Mac.two(Mac.ask(Mac.kind(c"NSAttributedString"), Mac.name(c"alloc")), Mac.name(c"initWithString:attributes:"), theirs(text), how), Mac.name(c"autorelease"))
+            let l = Mac.ask(Mac.ask(Mac.kind(c"CATextLayer"), Mac.name(c"new")), Mac.name(c"autorelease"))
+            give(l, "string", said)
+            give(l, "wrapped", whole(1))
+            give(l, "alignmentMode", theirs("center"))
+            give(l, "contentsScale", number(1.0))
+            let need = tall_of(said, w.to_f64() * 0.86)
+            let hh = std.f64.min(if need > 0.0 { need.ceil() + size * 0.2 } else { tall }, h.to_f64())
+            let at = std.f64.max(h.to_f64() * 0.055, 2.0)
+            give(l, "bounds", rect(0.0, 0.0, w.to_f64() * 0.86, hh))
+            // The words are drawn at the corner of the canvas, so the canvas is moved to where they go.
+            Mac.push(ctx)
+            Mac.move_by(ctx, (w.to_f64() * 0.07).round(), at.round())
+            let _ = Mac.one(l, Mac.name(c"renderInContext:"), ctx)
+            Mac.pop(ctx)
+        }
+        Mac.drop(ctx)
+    }
+    if sp != 0 { Mac.drop(sp) }
+    Mac.free(pool)
+    // Theirs come with the colours already dimmed by how clear they are; ours don't.
+    let at: u64 = 0
+    while at + 3 < px.len() {
+        let a = px[at + 3].to_u32()
+        if a != 255 && a != 0 { for k in 0..3u64 { px[at + k] = std.num.min((px[at + k].to_u32() * 255 + a / 2) / a, 255).to_u8() } }
+        at += 4
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move px }
+}
+
+/// A descriptor carries the size, because a call can't take a fraction here.
+fn font(size: f64) -> u64 needs { Mac } {
+    let how = table()
+    put(how, "NSFontFamilyAttribute", theirs("Helvetica Neue"))
+    put(how, "NSFontFaceAttribute", theirs("Medium"))
+    put(how, "NSFontSizeAttribute", number(size))
+    let d = Mac.one(Mac.kind(c"NSFontDescriptor"), Mac.name(c"fontDescriptorWithFontAttributes:"), how)
+    // Size 0 is the size the descriptor has.
+    Mac.ask(Mac.sized(d, 0.0, 0), Mac.name(c"autorelease"))
+}
+
+/// How tall words are when they may be `w` wide.
+fn tall_of(said: u64, w: f64) -> f64 needs { Mac } {
+    let setter = Mac.setter(said)
+    if setter == 0 { return 0.0 }
+    let part = Run { at: 0, n: 0 }
+    let room = Size { w, h: 1.0e6 }
+    let s = Mac.suggest(setter, move part, 0, move room, 0)
+    Mac.drop(setter)
+    s.h
+}
+
+@derive(Copy) @repr(C)
+pub struct Run { at: i64, n: i64 }
+@derive(Copy) @repr(C)
+pub struct Size { w: f64, h: f64 }

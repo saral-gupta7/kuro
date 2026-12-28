@@ -1,0 +1,82 @@
+/// Colours: Kuro's own, and Atelier's: those of places out of stories. Each has a painting in `assets/art`, which the
+/// start page and the list of themes show.
+namespace kuro
+
+pub struct Theme {
+    pub name: str
+    pub id: str
+    /// The story the place is from.
+    pub of: str
+    pub light: bool
+    pub ground: u32
+    pub panel: u32
+    pub strong: u32
+    pub text: u32
+    pub muted: u32
+    pub accent: u32
+    pub warm: u32
+}
+
+/// The first ones are what the welcome offers.
+pub const FIRST_THEMES: u64 = 15
+
+pub const THEMES: [Theme; 29] = [
+    Theme { name: "Kuro", id: "kuro", of: "", light: false, ground: 0x0b0b0d, panel: 0x161619, strong: 0xf8f5f0, text: 0xcfccc8, muted: 0x8c8a8b, accent: 0xff9d6c, warm: 0xa8c7ff }
+    Theme { name: "Atelier", id: "atelier", of: "The studio next door", light: false, ground: 0x0d0f11, panel: 0x17191c, strong: 0xf4f6f1, text: 0xcaced0, muted: 0x868c93, accent: 0xbfe6c0, warm: 0xffd08a }
+    Theme { name: "Comet Fall", id: "comet", of: "Your Name", light: false, ground: 0x101530, panel: 0x1a2042, strong: 0xf3f1fb, text: 0xcbcce4, muted: 0x9094ba, accent: 0xf5a3b7, warm: 0x7fd0f5 }
+    Theme { name: "Gargantua", id: "gargantua", of: "Interstellar", light: false, ground: 0x0c0e13, panel: 0x161920, strong: 0xf3efe8, text: 0xcecbc6, muted: 0x8f9099, accent: 0xf2a65e, warm: 0x8fb4e8 }
+    Theme { name: "Hollow Kingdom", id: "hollow", of: "Hollow Knight", light: false, ground: 0x0c1424, panel: 0x162036, strong: 0xf0f6fc, text: 0xc6d3e4, muted: 0x8493ac, accent: 0xa9dcf5, warm: 0xe6d3a0 }
+    Theme { name: "Arrakis", id: "arrakis", of: "Dune", light: true, ground: 0xfaf0e0, panel: 0xfff8ec, strong: 0x33251a, text: 0x4f3e30, muted: 0x7a6450, accent: 0xa84b12, warm: 0x2f6c8f }
+    Theme { name: "Off-World", id: "offworld", of: "Blade Runner", light: false, ground: 0x15100f, panel: 0x211917, strong: 0xf6ebdd, text: 0xd4c3b2, muted: 0x9c8878, accent: 0xf0903f, warm: 0x6fc3c9 }
+    Theme { name: "Floating Hills", id: "floating", of: "Avatar", light: false, ground: 0x0b0f26, panel: 0x151b38, strong: 0xeff4ff, text: 0xc4cee8, muted: 0x8490b4, accent: 0x6fe6da, warm: 0xd59bff }
+    Theme { name: "Spirit Railway", id: "railway", of: "Spirited Away", light: true, ground: 0xf3f7f8, panel: 0xffffff, strong: 0x1e2c33, text: 0x3b4b53, muted: 0x5f717a, accent: 0xb8392f, warm: 0x2b7a78 }
+    Theme { name: "Wisteria House", id: "wisteria", of: "Demon Slayer", light: false, ground: 0x14111d, panel: 0x1e1a2b, strong: 0xf2effa, text: 0xcfc9e0, muted: 0x9189a8, accent: 0xb79bff, warm: 0x6fd6d0 }
+    Theme { name: "The Grid", id: "grid", of: "Tron", light: false, ground: 0x05090e, panel: 0x0f161e, strong: 0xeafbff, text: 0xbcd3db, muted: 0x78909b, accent: 0x4fe0f7, warm: 0xff9a45 }
+    Theme { name: "Grand Hotel", id: "hotel", of: "The Grand Budapest Hotel", light: true, ground: 0xfbf1ef, panel: 0xffffff, strong: 0x3a1f2b, text: 0x5c3f4b, muted: 0x85636f, accent: 0xb03b62, warm: 0x7a5aa0 }
+    Theme { name: "Kodama Wood", id: "kodama", of: "Princess Mononoke", light: false, ground: 0x0d1712, panel: 0x17241c, strong: 0xeff6e8, text: 0xc6d5c2, muted: 0x869a86, accent: 0xb9de84, warm: 0xe99a86 }
+    Theme { name: "Winter", id: "winter", of: "Game of Thrones", light: true, ground: 0xf4f7fa, panel: 0xffffff, strong: 0x1b2530, text: 0x394754, muted: 0x5e6e7d, accent: 0x24639a, warm: 0xa8322d }
+    Theme { name: "Neo-Tokyo", id: "neotokyo", of: "Akira", light: false, ground: 0x120c12, panel: 0x1e141c, strong: 0xf8ecec, text: 0xd6c1c6, muted: 0x9e828a, accent: 0xff5550, warm: 0x6fd3e0 }
+    Theme { name: "Great Plateau", id: "plateau", of: "Breath of the Wild", light: true, ground: 0xf6f8ee, panel: 0xffffff, strong: 0x1f2e26, text: 0x3f5147, muted: 0x61736a, accent: 0x2f7a46, warm: 0xb4541f }
+    Theme { name: "Session One", id: "bebop", of: "Cowboy Bebop", light: false, ground: 0x101420, panel: 0x1a2030, strong: 0xf2eee6, text: 0xcdced4, muted: 0x8e95a8, accent: 0xf2894e, warm: 0x5fc4c0 }
+    Theme { name: "The Great Hall", id: "castle", of: "Harry Potter", light: false, ground: 0x11131c, panel: 0x1a1d2a, strong: 0xf1eee4, text: 0xcbcbd0, muted: 0x8d90a4, accent: 0xe8be62, warm: 0x7fa6e8 }
+    Theme { name: "Middle-earth", id: "ring", of: "The Lord of the Rings", light: false, ground: 0x14170f, panel: 0x1f2318, strong: 0xf2efdf, text: 0xcfceb8, muted: 0x959a7e, accent: 0xe3b94f, warm: 0x8cc27a }
+    Theme { name: "Deep City", id: "deep", of: "BioShock", light: false, ground: 0x07181e, panel: 0x10252d, strong: 0xeaf7f4, text: 0xbad3d2, muted: 0x7a979a, accent: 0x4fd6c6, warm: 0xffbc66 }
+    Theme { name: "Edge of Night", id: "edge", of: "Cyberpunk", light: false, ground: 0x120c22, panel: 0x1d1533, strong: 0xfbf3ff, text: 0xd5c8e4, muted: 0x9688b0, accent: 0xffe14a, warm: 0xff5fa8 }
+    Theme { name: "Camphor Tree", id: "camphor", of: "My Neighbor Totoro", light: false, ground: 0x0d1a18, panel: 0x162623, strong: 0xedf5ea, text: 0xc2d3c6, muted: 0x84998d, accent: 0x8ccb7e, warm: 0xf0d27a }
+    Theme { name: "Blue Flowers", id: "flowers", of: "Frieren", light: true, ground: 0xf3f7fb, panel: 0xffffff, strong: 0x1d2b3a, text: 0x3d4e60, muted: 0x5f7183, accent: 0x2f62b0, warm: 0x8a6a1f }
+    Theme { name: "Nevermore", id: "nevermore", of: "Wednesday", light: false, ground: 0x131218, panel: 0x1c1b23, strong: 0xefedf4, text: 0xcbc8d4, muted: 0x8e8a9c, accent: 0xb9a6e8, warm: 0xd9d4e6 }
+    Theme { name: "Dark Knight", id: "knight", of: "Batman", light: false, ground: 0x0e0f12, panel: 0x17191e, strong: 0xececea, text: 0xc6c7c8, muted: 0x878a90, accent: 0xf2c230, warm: 0x9fb4cc }
+    Theme { name: "Twin Suns", id: "twin", of: "Star Wars", light: false, ground: 0x14121a, panel: 0x1f1b26, strong: 0xf6eee4, text: 0xd5cac4, muted: 0x9c8f92, accent: 0xffb066, warm: 0x7cc4e8 }
+    Theme { name: "Undercity", id: "undercity", of: "Arcane", light: false, ground: 0x0a1514, panel: 0x14211f, strong: 0xeaf6f0, text: 0xbdd2c9, muted: 0x7f988f, accent: 0x3fd9a6, warm: 0xf08ac6 }
+    Theme { name: "Air Temple", id: "airtemple", of: "Avatar: The Last Airbender", light: true, ground: 0xf5f8f4, panel: 0xffffff, strong: 0x21302f, text: 0x435452, muted: 0x637573, accent: 0x1f7672, warm: 0xa8540f }
+    Theme { name: "The Construct", id: "construct", of: "The Matrix", light: false, ground: 0x07120d, panel: 0x0f1e16, strong: 0xe4f7ea, text: 0xb6d6c1, muted: 0x75967f, accent: 0x3fdb82, warm: 0xc9f26b }
+]
+
+/// The theme called `name`, by its name or id, however it is written.
+pub fn theme_at(name: str) -> Option<u64> {
+    let want = name.trim().lower()
+    if want.is_empty() { return .None }
+    for i in 0..THEMES.len() {
+        if THEMES[i].id == want || THEMES[i].name.lower() == want { return .Some(i) }
+    }
+    for i in 0..THEMES.len() { if THEMES[i].of.lower() == want { return .Some(i) } }
+    for i in 0..THEMES.len() { if THEMES[i].id.starts_with(want) { return .Some(i) } }
+    .None
+}
+
+/// `t` of the way from one colour to another.
+pub fn mix(a: u32, b: u32, t: f64) -> u32 {
+    let r = part(a, b, t, 16)
+    let g = part(a, b, t, 8)
+    let l = part(a, b, t, 0)
+    (r << 16) | (g << 8) | l
+}
+
+priv fn part(a: u32, b: u32, t: f64, sh: u32) -> u32 {
+    let x = ((a >> sh) & 255).to_f64()
+    let y = ((b >> sh) & 255).to_f64()
+    (x + (y - x) * t + 0.5).to_u32()
+}
+
+/// Whether dark letters read better on it.
+pub fn pale(c: u32) -> bool { ((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114 > 140000 }

@@ -1,0 +1,81 @@
+/// Times, as people write them.
+namespace kuro
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// 1:05, or 1:02:05 from an hour on.
+pub fn clock(t: f64) -> str {
+    let s = std.f64.max(t, 0.0).floor().to_u64()
+    if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }
+}
+
+/// The same with thousandths, for files and FFmpeg: 00:01:05.040.
+pub fn stamp(t: f64, dot: str) -> str {
+    let ms = (std.f64.max(t, 0.0) * 1000.0).round().to_u64()
+    let rest = ms % 1000
+    let r = if rest < 10 { "00$rest" } else if rest < 100 { "0$rest" } else { "$rest" }
+    "${two(ms / 3_600_000)}:${two(ms / 60_000 % 60)}:${two(ms / 1000 % 60)}$dot$r"
+}
+
+/// Reads 90, 1:30, 1:02:03.5, 1m30s, 45s, 2h. Nothing when it is no time.
+pub fn read_time(t: str) -> Option<f64> {
+    let w = t.trim().replace(",", ".")
+    if w.is_empty() { return .None }
+    if w.contains(":") {
+        let sum: f64 = 0.0
+        for p in w.split(":") {
+            let v = std.num.parse_f64(p) ?? -1.0
+            if v < 0.0 { return .None }
+            sum = sum * 60.0 + v
+        }
+        return .Some(sum)
+    }
+    let sum: f64 = 0.0
+    let from: u64 = 0
+    for i in 0..w.len() {
+        let c = w.byte(i)
+        if c == 'h' || c == 'm' || c == 's' {
+            let part: view str = w[from..i]
+            let v = std.num.parse_f64(part) ?? -1.0
+            if v < 0.0 { return .None }
+            sum += v * (if c == 'h' { 3600.0 } else if c == 'm' { 60.0 } else { 1.0 })
+            from = i + 1
+        }
+    }
+    if from == w.len() { return .Some(sum) }
+    let tail: view str = w[from..]
+    let v = std.num.parse_f64(tail) ?? -1.0
+    if v < 0.0 { .None } else { .Some(sum + v) }
+}
+
+/// Reads 25M, 700k, 1.5g as bytes.
+pub fn read_size(t: str) -> Option<u64> {
+    let w = t.trim().lower().trim_matches("b")
+    if w.is_empty() { return .None }
+    let c = w.byte(w.len() - 1)
+    let k: f64 = if c == 'g' { 1e9 } else if c == 'm' { 1e6 } else if c == 'k' { 1e3 } else { 0.0 }
+    let digits = if k > 0.0 { w[..w.len() - 1].clone() } else { w.clone() }
+    let v = std.num.parse_f64(digits) ?? -1.0
+    if v <= 0.0 { .None } else { .Some((v * (if k > 0.0 { k } else { 1.0 })).to_u64()) }
+}
+
+/// 24.1 MB, as the Finder counts.
+pub fn weight(n: u64) -> str {
+    if n >= 1_000_000_000 { "${tenth(n.to_f64() / 1e9)} GB" } else if n >= 1_000_000 { "${tenth(n.to_f64() / 1e6)} MB" } else { "${std.num.max(n / 1000, 1)} KB" }
+}
+
+/// A number with one digit after the point, unless that is a 0.
+pub fn tenth(v: f64) -> str {
+    let n = (v.abs() * 10.0).round().to_u64()
+    let sign = if v < 0.0 && n > 0 { "-" } else { "" }
+    if n % 10 == 0 { "$sign${n / 10}" } else { "$sign${n / 10}.${n % 10}" }
+}
+
+/// A number as FFmpeg reads it, to a millionth.
+pub fn plain(v: f64) -> str {
+    let n = (v.abs() * 1e6).round().to_u64()
+    let tail = "${1_000_000 + n % 1_000_000}"
+    "${if v < 0.0 && n > 0 { "-" } else { "" }}${n / 1_000_000}.${tail[1..]}"
+}
+
+pub fn clampf(v: f64, lo: f64, hi: f64) -> f64 { std.f64.max(lo, std.f64.min(v, hi)) }

@@ -1,0 +1,27 @@
+/// The first time Kuro is opened: its name, its colours, and a few keys.
+namespace kuro
+
+pub const WELCOME: u64 = 3
+
+fn Session.welcoming(mut s: Session, k: Key) {
+    match k.ch {
+        ESC => s.end_welcome()
+        ENTER | ' ' => if s.step_at + 1 >= WELCOME { s.end_welcome() } else { s.step_at += 1 }
+        RUBOUT => s.step_at -= std.num.min(s.step_at, 1)
+        _ => {
+            if s.step_at != 1 { match k.ch { 'l' | RIGHT => s.step_at = std.num.min(s.step_at + 1, WELCOME - 1), 'h' | LEFT => s.step_at -= std.num.min(s.step_at, 1), _ => () }; return }
+            let n = FIRST_THEMES
+            let i = s.set.theme
+            let cols = std.num.max(s.cols, 1)
+            match k.ch {
+                'l' | RIGHT => s.set.theme = (i + 1) % n
+                'h' | LEFT => s.set.theme = (i + n - 1) % n
+                'j' | DOWN => if i + cols < n { s.set.theme = i + cols }
+                'k' | UP => if i >= cols { s.set.theme = i - cols }
+                _ => ()
+            }
+        }
+    }
+}
+
+pub fn Session.end_welcome(mut s: Session) { s.welcomed = true; s.mode = .Library; s.rev += 1 }
