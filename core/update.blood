@@ -1,0 +1,133 @@
+/// Whether there is a newer Kuro, and putting it in place of this one. This is all that ever goes online.
+namespace kuro
+
+const RELEASES: str = "https://github.com/saral-gupta7/kuro/releases"
+/// The newest one there is, whichever that is.
+pub const NEWEST: str = "https://github.com/saral-gupta7/kuro/releases/latest/download/kuro-macos-arm64.dmg"
+/// The file of one version. What is put in place is then the version that was looked up, whatever comes out meanwhile.
+pub fn file_of(version: str) -> str { "$RELEASES/download/v$version/kuro-macos-arm64.dmg" }
+
+/// What is said of a newer Kuro.
+pub enum News { None, Asking, Newest, Lost, Out(str), Getting(str), Ready(str), Stuck(str, Got) }
+
+/// How putting a new one in place went.
+@derive(Copy, Eq)
+pub enum Got { In, Offline, Shut, Bad }
+
+/// The version in an address like …/releases/download/v0.5.0/kuro-macos-arm64.dmg, or nothing.
+pub fn version_in(url: str) -> str {
+    let w = url.trim().split("/releases/download/v")
+    if w.len() != 2 { return "" }
+    let v = w[1].split("/")[0].clone()
+    if v.is_empty() || v.len() > 20 { return "" }
+    for i in 0..v.len() { let c = v.byte(i); if !(c >= '0' && c <= '9' || c == '.') { return "" } }
+    v
+}
+
+/// Number by number: 0.1.10 is newer than 0.1.9.
+pub fn is_newer(a: str, than: str) -> bool {
+    let x = a.split(".")
+    let y = than.split(".")
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let p = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let q = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if p != q { return p > q }
+    }
+    false
+}
+
+/// What curl is asked. GitHub sends whoever wants the newest file on to that of its version, which is as far as this
+/// goes: nothing is fetched, and nothing said about this Mac. The address comes where complaints would.
+pub fn look_line() -> Vec<str> { ["-q", "-s", "-m", "15", "-A", "kuro", "-o", "/dev/null", "-w", "%{stderr}%{redirect_url}", NEWEST] }
+
+/// Gets the file, looks at what is in it, and puts it where the app is: $1 the address, $2 the app, $3 the version.
+/// The one that is there steps aside first and comes back if the new one can't be put down; from then on nothing may
+/// stop it, so there is always one. What a program gets by itself carries no mark of a browser, so the Mac doesn't ask
+/// again whether it may be opened. How it went is the last word it says.
+const PUT: str = """
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+app="$$2"; dir="$$(dirname "$$app")"
+no() { echo "$$1" >&2; exit 1; }
+[ -d "$$app" ] && [ -w "$$dir" ] && [ -w "$$app" ] || no shut
+work="$$(mktemp -d "$${TMPDIR:-/tmp}/kuro-new.XXXXXX")" || no shut
+new="$$dir/.kuro-new-$$$$.app"; old="$$dir/.kuro-old-$$$$.app"; get=""
+clean() { [ -n "$$get" ] && kill "$$get" 2>/dev/null; hdiutil detach -quiet -force "$$work/disk" 2>/dev/null; rm -rf "$$work" "$$new"; }
+trap clean EXIT; trap 'exit 1' HUP INT TERM
+curl -q -fsL --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-time 20 --speed-limit 2000 -m 600 -A kuro -o "$$work/new.dmg" "$$1" & get=$$!
+wait "$$get" || no offline
+get=""
+mkdir "$$work/disk"
+open_disk() { hdiutil attach -quiet -nobrowse -noautoopen -readonly -mountpoint "$$work/disk" "$$work/new.dmg" </dev/null; }
+open_disk || { sleep 2; open_disk; } || no bad
+[ -d "$$work/disk/Kuro.app" ] || no bad
+ditto "$$work/disk/Kuro.app" "$$new" || no shut
+codesign --verify --deep --strict "$$new" || no bad
+[ "$$(plutil -extract CFBundleIdentifier raw "$$new/Contents/Info.plist")" = xyz.srlgpta.kuro ] || no bad
+[ "$$("$$new/Contents/MacOS/kuro" --version)" = "Kuro $$3" ] || no bad
+trap '' HUP INT TERM
+mv "$$app" "$$old" || no shut
+mv "$$new" "$$app" || { mv "$$old" "$$app"; no shut; }
+rm -rf "$$old"
+echo in >&2
+"""
+pub fn put_line(version: str, app: str) -> Vec<str> { ["-c", PUT, "kuro", file_of(version), app.clone(), version.clone()] }
+
+/// What the last word of that means.
+pub fn how_it_went(said: str) -> Got {
+    let last = ""
+    for l in said.split("\n") { if !l.trim().is_empty() { last = l.trim() } }
+    match last { "in" => .In, "offline" => .Offline, "shut" => .Shut, _ => .Bad }
+}
+
+/// `asked`: somebody waits for the answer. Otherwise only good news is told, and once. When a newer one is known, asking
+/// gets the newest there is by then; and once it is in place, asking opens it.
+pub fn Session.check_update(mut s: Session, asked: bool) {
+    s.rev += 1
+    if asked {
+        match s.news.clone() {
+            .Asking | .Getting(_) => return
+            .Out(v) => { s.told = v.clone(); s.news_asked = true; s.news_till = 0; if s.app.is_empty() { s.by_browser() } else { s.news = .Getting(v.clone()); s.asks.push(.GetNew(v)) }; return }
+            .Stuck(_, _) => { s.by_browser(); return }
+            .Ready(_) => { s.again = true; s.asks.push(.Quit); return }
+            _ => { s.news = .Asking; s.news_asked = true; s.news_till = 0 }
+        }
+    } else if !(s.news is .None | .Out(_)) { return }
+    s.asks.push(.LookNew(asked))
+}
+/// Where it can't put the new one down itself.
+fn Session.by_browser(mut s: Session) { s.asks.push(.Browse(NEWEST)); s.news = .None; s.say("Your browser has it now. Drag the new Kuro into Applications") }
+
+pub fn Session.take_newest(mut s: Session, version: str, asked: bool, now: u64) {
+    s.rev += 1
+    if s.news is .Getting(_) | .Ready(_) { return }
+    if !version.is_empty() && version == s.put { if asked { s.news = .Ready(version.clone()); s.news_asked = true }; return }
+    if !version.is_empty() && is_newer(version, s.version) {
+        // Of each new one Kuro speaks once by itself. The next one is another matter.
+        if !asked && version == s.told { return }
+        if s.news is .Out(v) { if v == version { return } }
+        s.news = .Out(version.clone())
+        s.news_asked = asked
+        s.news_till = 0
+        return
+    }
+    if !asked { return }
+    s.news = if version.is_empty() { .Lost } else { .Newest }
+    s.news_till = now + 5_000_000_000
+}
+
+pub fn Session.take_got(mut s: Session, version: str, how: Got) {
+    s.rev += 1
+    s.news_till = 0
+    s.news_asked = true
+    s.told = version.clone()
+    if how is .In { s.put = version.clone(); s.news = .Ready(version.clone()) } else { s.news = .Stuck(version.clone(), how) }
+}
+
+/// Whether it is to be seen now. What nobody asked for waits until no film plays.
+pub fn Session.has_news(s: Session) -> bool { !(s.news is .None) && (s.news_asked || !s.playing && !(s.mode is .Welcome)) }
+
+/// It has been seen, so it isn't told again.
+pub fn Session.saw_news(mut s: Session) -> bool { if s.news is .Out(v) { if s.told != v { s.told = v.clone(); return true } }; false }
+
+/// It is put away. What is being done goes on.
+pub fn Session.hush_news(mut s: Session) { let _ = s.saw_news(); s.news = .None; s.news_till = 0; s.rev += 1 }

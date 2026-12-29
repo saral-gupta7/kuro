@@ -98,7 +98,18 @@ pub fn turned_by(i: image.Image, turn: u64) -> image.Image {
 }
 
 /// Looks into a film without playing it: for small pictures, for pictures of one moment, and for reading what is in them.
-pub struct Peek { pub film: Film }
+pub struct Peek { pub film: Film, from: f64 = -1.0, upto: f64 = -1.0 }
+
+/// Whether the picture that was had last is the one at `t` as well.
+pub fn Peek.holds(p: Peek, t: f64) -> bool { p.from >= 0.0 && t >= p.from && t + 0.0005 < p.upto }
+
+/// The very picture at `t`. Goes on from the last one where that is near, which is much quicker than looking for it anew.
+pub fn Peek.on_to(mut p: Peek, t: f64, most: u64) -> Option<image.Image> needs { Av, Mac } {
+    let near = p.from >= 0.0 && t + 0.0005 >= p.upto && t < p.upto + 1.5
+    let img = p.look(t, most, true, !near)
+    // At its end a film has no more to give, unless it is asked anew.
+    if img is .None && near { p.look(t, most, true, true) } else { img }
+}
 
 pub fn Peek.open(path: str, keys: bool) -> Option<Peek> needs { Av } {
     let .Some(f) = Film.open(path, true, false, 2) else { return .None }
@@ -111,12 +122,16 @@ pub fn Peek.shut(mut p: Peek) needs { Av, Mac } { p.film.drain_pool(); p.film.sh
 
 /// The picture at `t`, no wider or taller than `most` (0 is as it is), upright and with square pixels. A peek that
 /// only knows keys gives the one before.
-pub fn Peek.at(mut p: Peek, t: f64, most: u64, exact: bool) -> Option<image.Image> needs { Av, Mac } {
+pub fn Peek.at(mut p: Peek, t: f64, most: u64, exact: bool) -> Option<image.Image> needs { Av, Mac } { p.look(t, most, exact, true) }
+
+fn Peek.look(mut p: Peek, t: f64, most: u64, exact: bool, anew: bool) -> Option<image.Image> needs { Av, Mac } {
     let pool = Mac.hold()
-    p.film.go(t)
+    if anew { p.film.go(t) }
     let pix: u64 = 0
     while p.film.next_picture() {
         let (at, long) = p.film.picture_at()
+        p.from = at
+        p.upto = at + long
         if pix != 0 { Mac.drop(pix) }
         pix = p.film.pixels()
         Av.frame_clear(p.film.frame)

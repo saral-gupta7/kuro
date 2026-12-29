@@ -100,6 +100,9 @@ pub enum Task {
     Scenes { path: str, large: bool }
     Silence { path: str, voice: i64, dur: f64 }
     Loud { path: str, voice: i64 }
+    Stills { e: kuro.Edit, files: Vec<str>, facts: kuro.Facts, what: kuro.Stills }
+    LookNew(bool)
+    GetNew { version: str, app: str }
 }
 
 pub struct Hand { pub id: u64, pub task: Task }
@@ -111,6 +114,9 @@ pub enum Did {
     Scenes { path: str, all: Vec<f64>, ok: bool }
     Silence { path: str, all: Vec<(f64, f64)> }
     Loud { path: str, found: Option<(f64, f64)> }
+    Shot { to: str, count: u64, size: u64, why: str }
+    Newest { version: str, asked: bool }
+    Got { version: str, how: kuro.Got }
 }
 
 pub struct Done { pub id: u64, pub did: Did }
@@ -118,14 +124,21 @@ pub struct Done { pub id: u64, pub did: Did }
 /// The names of the files that belong to a job: `dir/id.pid`, `.said`, `.so-far` and what it needs.
 pub fn note_of(dir: str, id: u64, what: str) -> str { "$dir/$id.$what" }
 
-/// Runs FFmpeg with a line of words. What it says goes into a file; so does its number, for whoever wants it to stop.
+/// Runs FFmpeg with a line of words, and has it say how far it is.
 fn helped(tool: str, dir: str, id: u64, line: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let all: Vec<str> = ["-progress", note_of(dir, id, "so-far"), "-stats_period", "0.2"]
+    for w in line { all.push(w.clone()) }
+    ran_by(tool, dir, id, all)
+}
+
+/// Runs a program. What it says goes into a file; so does its number, for whoever wants it to stop.
+fn ran_by(tool: str, dir: str, id: u64, line: Vec<str>) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
     let said = note_of(dir, id, "said")
     let pid = note_of(dir, id, "pid")
     // Somebody may have had enough before it began.
     if std.sys.Fs.exists(note_of(dir, id, "stop")) ?? false { return (false, "stopped") }
     let c = std.sys.command("/bin/sh")
-    for w in ["-c", "p=\"$$1\"; s=\"$$2\"; shift 2; echo $$$$ > \"$$p\"; exec \"$$0\" \"$$@\" 2> \"$$s\" > /dev/null < /dev/null", tool.clone(), pid, said.clone(), "-progress", note_of(dir, id, "so-far"), "-stats_period", "0.2"] { std.sys.arg(mut c, w) }
+    for w in ["-c", "p=\"$$1\"; s=\"$$2\"; shift 2; echo $$$$ > \"$$p\"; exec \"$$0\" \"$$@\" 2> \"$$s\" > /dev/null < /dev/null", tool.clone(), pid, said.clone()] { std.sys.arg(mut c, w) }
     for w in line { std.sys.arg(mut c, w) }
     let ok = try {
         let r = std.sys.Process.run(c)?
@@ -151,6 +164,16 @@ pub fn work(tool: str, dir: str, jobs: std.sync.Channel<Hand>, back: std.sync.Ch
             .Scenes { path, large } => { let (ok, said) = helped(tool, dir, id, kuro.scenes_line(path, large)); Did.Scenes { path: path.clone(), all: kuro.read_scenes(said), ok } }
             .Silence { path, voice, dur } => { let (_, said) = helped(tool, dir, id, kuro.silence_line(path, voice)); Did.Silence { path: path.clone(), all: kuro.read_silence(said, dur) } }
             .Loud { path, voice } => { let (_, said) = helped(tool, dir, id, kuro.loudness_line(path, voice)); Did.Loud { path: path.clone(), found: kuro.read_loudness(said) } }
+            .Stills { e, files, facts, what } => take_stills(dir, id, e, files, facts, what)
+            .LookNew(asked) => { let (_, said) = ran_by("/usr/bin/curl", dir, id, kuro.look_line()); Did.Newest { version: kuro.version_in(said), asked } }
+            .GetNew { version, app } => {
+                // A later one may have come out since it was told of. Only the newest is worth getting.
+                let (_, now) = ran_by("/usr/bin/curl", dir, id, kuro.look_line())
+                let v = kuro.version_in(now)
+                if v.is_empty() || !kuro.is_newer(v, version) { v = version.clone() }
+                let (_, said) = ran_by("/bin/sh", dir, id, kuro.put_line(v, app))
+                Did.Got { version: v, how: kuro.how_it_went(said) }
+            }
         }
         let _ = (try std.sys.Fs.remove(note_of(dir, id, "stop"))).ok()
         let _ = std.sync.Channel.send(back, Done { id, did: move did })
@@ -187,8 +210,8 @@ fn make(tool: str, dir: str, id: u64, m: Making) -> Did needs { reel.Av, reel.Ma
     let dyes: Vec<str> = []
     for f in m.files { let n: u64 = 0; let d = ""; if reel.probe(f) is .Some(a) { n = a.sounds.len(); d = a.dye.clone() }; quiet.push(n == 0); dyes.push(d) }
     let kind = kuro.kind_of(to)
-    if facts.w <= 0.0 && !(kind == "m4a" || kind == "wav" || kind == "flac") { return Did.Made { to, size: 0, why: "there are no pictures in it. Try .m4a" } }
-    if quiet[0] && (kind == "m4a" || kind == "wav" || kind == "flac") { return Did.Made { to, size: 0, why: "there is no sound in it" } }
+    if facts.w <= 0.0 && !kuro.only_sound(kind) { return Did.Made { to, size: 0, why: "there are no pictures in it. Try .mp3" } }
+    if quiet[0] && kuro.only_sound(kind) { return Did.Made { to, size: 0, why: "there is no sound in it" } }
     let w = m.wish.clone()
     // Beside its place, so that giving it its name is all there is left to do.
     w.to = std.path.join(std.path.parent(to) ?? "/", ".kuro-$id-${std.path.file_name(to) ?? "film"}")
@@ -228,6 +251,57 @@ fn make(tool: str, dir: str, id: u64, m: Making) -> Did needs { reel.Av, reel.Ma
     let _ = (try std.sys.Fs.remove(w.to)).ok()
     for x in extra { let _ = (try std.sys.Fs.remove(x)).ok() }
     Did.Made { to, size, why }
+}
+
+/// Takes frames out of a film, as it looks now. They come into a folder that gets its name once all of them are there.
+fn take_stills(dir: str, id: u64, e: kuro.Edit, files: Vec<str>, facts: kuro.Facts, what: kuro.Stills) -> Did needs { reel.Av, reel.Mac, std.sys.Fs } {
+    let to = what.to.clone()
+    let part = std.path.join(std.path.parent(to) ?? "/", ".kuro-$id-${std.path.file_name(to) ?? "frames"}")
+    let n = what.at.len()
+    let why = ""
+    let size: u64 = 0
+    if (try std.sys.Fs.make_dir_all(part)).ok() is .None { return Did.Shot { to, count: 0, size, why: "the folder can’t be written to" } }
+    // As a part of the largest side, before anything is cut off or turned.
+    let (nw, nh) = kuro.new_size(e, facts, kuro.Wish { tall: what.tall })
+    let (ow, oh) = kuro.new_size(e, facts, kuro.Wish {})
+    let most: u64 = if what.tall == 0 || nw >= ow { 0 } else { (std.f64.max(facts.w, facts.h) * std.num.max(nw, nh).to_f64() / std.num.max(ow, oh).to_f64()).round().to_u64() }
+    let peeks: Vec<reel.Peek> = []
+    let of: u64 = 99999
+    let bytes: Vec<u8> = []
+    let told: u64 = 0
+    for i in 0..n {
+        if std.sys.Fs.exists(note_of(dir, id, "stop")) ?? false { why = "stopped"; break }
+        let (file, t) = kuro.source_of(e.clips, what.at[i])
+        if file >= files.len() { why = "a film in it is gone"; break }
+        if file != of {
+            for p in mut peeks { p.shut() }
+            peeks = []
+            of = file
+            bytes = []
+            if reel.Peek.open(files[file], false) is .Some(p) { peeks.push(move p) } else { why = "it can’t be opened"; break }
+        }
+        // Where one picture stands for a while there is nothing new to look at.
+        if bytes.len() == 0 || !peeks[0].holds(t) {
+            if peeks[0].on_to(t, most) is .Some(q) {
+                let img = dressed(q, e)
+                bytes = if what.jpg { image.jpeg_encode(img, 92) ?? [] } else { image.png_encode(img) ?? [] }
+            }
+        }
+        if bytes.len() == 0 { why = "a picture in it couldn’t be read"; break }
+        let ok = try { std.sys.Fs.write("$part/${what.stem} ${kuro.numbered(i + 1, n)}.${if what.jpg { "jpg" } else { "png" }}", bytes)?; true } catch { _ => false }
+        if !ok { why = "the folder can’t be written to"; break }
+        size += bytes.len()
+        let now = std.perf.now_ns()
+        if now > told + 200_000_000 { told = now; let _ = (try std.sys.Fs.write_atomic(note_of(dir, id, "so-far"), "out_time_us=${(i + 1) * 1_000_000}\n")).ok() }
+    }
+    for p in mut peeks { p.shut() }
+    if why.is_empty() {
+        let ok = try { std.sys.Fs.rename(part, to)?; true } catch { _ => false }
+        if !ok { why = "the folder can’t be written to" }
+    }
+    if !why.is_empty() { let _ = (try std.sys.Fs.remove_tree(part)).ok() }
+    let _ = (try std.sys.Fs.remove(note_of(dir, id, "so-far"))).ok()
+    Did.Shot { to, count: n, size, why }
 }
 
 fn last_line(said: str) -> str {

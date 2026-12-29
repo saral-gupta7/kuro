@@ -1,85 +1,175 @@
-/// The settings for an export: what the card shows, line by line, and the wish they come to.
+/// The settings for an export: what the card shows, line by line, and the wish they come to. It has three sheets: the
+/// film, only its sound, and frames of it as pictures.
 namespace kuro
 
 /// What was chosen, as places in the lists below. It stays for the next export.
 @derive(Copy, Eq)
-pub struct Plan { pub kind: u64 = 0, pub tall: u64 = 0, pub fps: u64 = 0, pub good: u64 = 1, pub limit: u64 = 0, pub words: u64 = 0, pub silent: bool = false, pub new_code: bool = false }
+pub struct Plan {
+    /// Which sheet: 0 the film, 1 the sound, 2 frames.
+    pub sheet: u64 = 0
+    pub kind: u64 = 0, pub tall: u64 = 0, pub fps: u64 = 0, pub good: u64 = 1, pub limit: u64 = 0, pub words: u64 = 0, pub silent: bool = false, pub new_code: bool = false
+    /// The sound: which kind, how many bits, how often it is measured, and how many channels.
+    pub heard: u64 = 0, pub rich: u64 = 1, pub coarse: bool = false, pub hz: u64 = 0, pub ways: u64 = 0
+    /// Frames: which are taken, how many, how far apart, how large, and whether they are JPG.
+    pub which: u64 = 0, pub many: u64 = 12, pub every: f64 = 5.0, pub high: u64 = 0, pub jpg: bool = false
+}
 
-pub const PLAN_KINDS: [str; 7] = ["mp4", "mov", "mkv", "gif", "m4a", "wav", "flac"]
-const PLAN_SAYS: [str; 7] = ["Plays everywhere", "For the Mac and iPhone", "Holds anything", "Small, moves, no sound", "Only the sound", "Only the sound, nothing lost", "Only the sound, nothing lost, smaller"]
+pub const SHEETS: [str; 3] = ["Film", "Sound", "Frames"]
+pub const PLAN_KINDS: [str; 4] = ["mp4", "mov", "mkv", "gif"]
+const PLAN_SAYS: [str; 4] = ["Plays everywhere", "For the Mac and iPhone", "Holds anything", "Small, moves, no sound"]
 const TALLS: [u64; 7] = [0, 2160, 1440, 1080, 720, 480, 360]
 const RATES: [u64; 7] = [0, 60, 50, 30, 25, 24, 15]
 const GOODS: [str; 4] = ["As it is", "High", "Good", "Small"]
 const GOOD_SAYS: [str; 4] = ["Copied, nothing lost, done at once", "Looks like the film itself", "Hard to tell apart", "To send to somebody"]
 const LIMITS: [u64; 8] = [0, 8, 10, 25, 50, 100, 500, 1000]
 
+/// A way to keep sound. `whole`: nothing of it is lost.
+pub struct Heard { pub name: str, pub end: str, pub says: str, pub whole: bool = false }
+pub const SOUNDS: [Heard; 8] = [
+    Heard { name: "MP3", end: "mp3", says: "Plays everywhere" }
+    Heard { name: "AAC", end: "m4a", says: "Apple devices" }
+    Heard { name: "Opus", end: "opus", says: "Smallest" }
+    Heard { name: "OGG", end: "ogg", says: "Open, for games" }
+    Heard { name: "WAV", end: "wav", says: "For editing", whole: true }
+    Heard { name: "AIFF", end: "aiff", says: "For music apps", whole: true }
+    Heard { name: "FLAC", end: "flac", says: "Nothing lost", whole: true }
+    Heard { name: "ALAC", end: "m4a", says: "Same, for Apple", whole: true }
+]
+const RICHES: [u64; 6] = [320, 256, 192, 128, 96, 64]
+const RICH_SAYS: [str; 6] = ["As good as it gets", "Hard to tell from the film", "Very good", "Good, and small", "For speech", "For speech, very small"]
+const HERTZ: [u64; 3] = [48000, 44100, 96000]
+const HERTZ_SAYS: [str; 3] = ["As in films", "As on a CD", "For the studio"]
+const MANIES: [u64; 22] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000]
+const APARTS: [f64; 12] = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 300.0, 600.0]
+
 /// The lines of the card.
 @derive(Copy, Eq)
-pub enum Entry { Name, Kind, Good, Tall, Fps, Limit, Code, Words, Sound, Place }
-pub const PLAN_ROWS: [Entry; 10] = [.Name, .Place, .Kind, .Good, .Tall, .Fps, .Limit, .Code, .Words, .Sound]
-pub fn plan_name(l: Entry) -> str { match l { .Name => "Name", .Place => "Folder", .Kind => "Format", .Good => "Quality", .Tall => "Size", .Fps => "Pictures a second", .Limit => "No larger than", .Code => "Codec", .Words => "Subtitles", .Sound => "Sound" } }
+pub enum Entry { Name, Place, Which, Many, Every, Kind, Good, Tall, Fps, Limit, Code, Words, Sound, Rich, Hertz, Ways }
+pub const PLAN_ROWS: [Entry; 16] = [.Name, .Place, .Which, .Many, .Every, .Kind, .Good, .Tall, .Fps, .Limit, .Code, .Words, .Sound, .Rich, .Hertz, .Ways]
+pub fn plan_name(l: Entry) -> str { match l { .Name => "Name", .Place => "Folder", .Which => "Take", .Many => "How many", .Every => "One every", .Kind => "Format", .Good | .Rich => "Quality", .Tall => "Size", .Fps => "Pictures a second", .Limit => "No larger than", .Code => "Codec", .Words => "Subtitles", .Sound => "Sound", .Hertz => "Sample rate", .Ways => "Channels" } }
+pub fn row_of(l: Entry) -> u64 { for i in 0..PLAN_ROWS.len() { if PLAN_ROWS[i] == l { return i } }; 0 }
+
+/// Whether this film has anything for a sheet.
+pub fn Session.has_sheet(s: Session, i: u64) -> bool { if i == 1 { s.facts.sounds.len() > 0 } else { s.facts.w > 0.0 } }
 
 /// Opens the card for `part` of the film, or for all of it.
-pub fn Session.ask_export(mut s: Session) {
+pub fn Session.ask_export(mut s: Session) { let i = s.plan.sheet; s.ask_export_as(i) }
+
+pub fn Session.ask_export_as(mut s: Session, sheet: u64) {
     if !s.open { s.say("Open a film first"); return }
+    if sheet == 1 && !s.has_sheet(1) && s.plan.sheet != 1 { s.warn("There is no sound in this film"); return }
+    if sheet == 2 && !s.has_sheet(2) && s.plan.sheet != 2 { s.warn("There are no pictures in it"); return }
     if !(s.mode is .Menu | .Export) { s.under = s.mode }
     s.mode = .Export
     s.naming = false
-    s.row = 2
+    s.counted_in = ""
+    s.plan.sheet = if s.has_sheet(sheet) { sheet } else if s.facts.w > 0.0 { 0 } else { 1 }
+    s.row = s.first_line()
     let k = kind_of(s.facts.path)
-    if !s.planned { s.plan.kind = if s.facts.w <= 0.0 { 4 } else if k == "mov" { 1 } else if k == "mkv" { 2 } else { 0 } }
-    if s.facts.w <= 0.0 && s.plan.kind < 4 { s.plan.kind = 4 }
+    if !s.planned { s.plan.kind = if k == "mov" { 1 } else if k == "mkv" { 2 } else { 0 } }
     if s.plan.words == 1 && s.cues.len() == 0 { s.plan.words = 0 }
     if s.plan.good == 0 && !cant_be_fast(s.as_cut()).is_empty() { s.plan.good = 1 }
-    let base = std.path.file_name(s.facts.path) ?? "film"
-    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
-    s.line = Line.of("$stem ${if s.part is .Some(_) { "clip" } else if s.edit.is_plain(s.facts.dur) { "copy" } else { "edited" }}")
+    s.line = Line.of(s.usual_name())
     s.out_dir = std.path.parent(s.facts.path) ?? "/"
     s.rev += 1
 }
 
+fn Session.first_line(s: Session) -> u64 { row_of(if s.plan.sheet == 2 { .Which } else { .Kind }) }
+
+fn Session.usual_name(s: Session) -> str {
+    let k = kind_of(s.facts.path)
+    let base = std.path.file_name(s.facts.path) ?? "film"
+    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+    let part = s.part is .Some(_)
+    match s.plan.sheet {
+        1 => if part { "$stem clip" } else { stem }
+        2 => "$stem frames"
+        _ => "$stem ${if part { "clip" } else if s.edit.is_plain(s.facts.dur) { "copy" } else { "edited" }}"
+    }
+}
+
+/// Goes to another sheet of the card. A name that somebody typed stays.
+pub fn Session.turn_sheet(mut s: Session, i: u64) {
+    if i >= SHEETS.len() || i == s.plan.sheet || !s.has_sheet(i) { return }
+    let usual = s.line.text == s.usual_name()
+    s.plan.sheet = i
+    if usual { s.line = Line.of(s.usual_name()) }
+    s.naming = false
+    s.counted_in = ""
+    s.row = s.first_line()
+    s.rev += 1
+}
+fn Session.next_sheet(mut s: Session, by: u64) { for k in 1..SHEETS.len() { let i = (s.plan.sheet + by * k) % SHEETS.len(); if s.has_sheet(i) { s.turn_sheet(i); return } } }
+
 /// The film as it will be: only the part that is meant.
 fn Session.as_cut(s: Session) -> Edit { let e = s.edit.clone(); if s.part is .Some((a, b)) { e.clips = between(e.clips, a, b) }; e }
 
-fn Session.just_sound(s: Session) -> bool { s.plan.kind >= 4 }
-
-/// Whether a line says anything for the format that is chosen.
+/// Whether a line says anything for what is chosen.
 pub fn Session.plan_has(s: Session, l: Entry) -> bool {
+    let film = s.plan.sheet == 0
     let gif = s.plan.kind == 3
-    let kept = s.plan.good == 0 && !gif && !s.just_sound()
+    let kept = s.plan.good == 0 && !gif
     match l {
         .Name | .Place | .Kind => true
-        .Good => !gif && !s.just_sound()
-        .Tall | .Fps | .Limit => !s.just_sound() && !kept
-        .Code => !gif && !s.just_sound() && !kept && !s.facts.deep
-        .Words => !gif && !s.just_sound() && !kept && s.cues.len() > 0
-        .Sound => !gif && !s.just_sound() && s.facts.sounds.len() > 0
+        .Good => film && !gif
+        .Tall => film && !kept || s.plan.sheet == 2
+        .Fps | .Limit => film && !kept
+        .Code => film && !gif && !kept && !s.facts.deep
+        .Words => film && !gif && !kept && s.cues.len() > 0
+        .Sound => film && !gif && s.facts.sounds.len() > 0
+        .Rich | .Ways => s.plan.sheet == 1
+        .Hertz => s.plan.sheet == 1 && SOUNDS[s.plan.heard].end != "opus"
+        .Which => s.plan.sheet == 2
+        .Many => s.plan.sheet == 2 && s.plan.which == 0
+        .Every => s.plan.sheet == 2 && s.plan.which == 1
     }
 }
+
+/// What the new file's name ends with. Frames go into a folder of their own.
+pub fn Session.plan_end(s: Session) -> str { match s.plan.sheet { 1 => ".${SOUNDS[s.plan.heard].end}", 2 => "", _ => ".${PLAN_KINDS[s.plan.kind]}" } }
 
 /// How a line stands, and a word about it.
 pub fn Session.plan_says(s: Session, l: Entry) -> (str, str) {
     let p = s.plan
     match l {
-        .Name => ("${s.line.text}.${PLAN_KINDS[p.kind]}", "")
+        .Name => ("${s.line.text}${s.plan_end()}", "")
         .Place => (s.short(s.out_dir), "")
-        .Kind => (PLAN_KINDS[p.kind].upper(), PLAN_SAYS[p.kind].clone())
+        .Kind => match p.sheet { 1 => (SOUNDS[p.heard].name.clone(), SOUNDS[p.heard].says.clone()), 2 => if p.jpg { ("JPG", "Smaller, to send") } else { ("PNG", "Nothing lost") }, _ => (PLAN_KINDS[p.kind].upper(), PLAN_SAYS[p.kind].clone()) }
         .Good => (GOODS[p.good].clone(), GOOD_SAYS[p.good].clone())
-        .Tall => { let (w, h) = new_size(s.as_cut(), s.facts, s.plan_wish()); (if p.tall == 0 { "As filmed" } else { "${TALLS[p.tall]}p" }, "$w × $h") }
+        .Tall => { let i = if p.sheet == 2 { p.high } else { p.tall }; let w = if p.sheet == 2 { Wish { tall: TALLS[i] } } else { s.plan_wish() }; let (a, b) = new_size(s.as_cut(), s.facts, w); (if i == 0 { "As filmed" } else { "${TALLS[i]}p" }, "$a × $b") }
         .Fps => (if p.fps == 0 { "As filmed" } else { "${RATES[p.fps]}" }, if p.fps == 0 && s.facts.fps > 0.0 && p.kind != 3 { hundredth(s.facts.fps) } else if p.kind == 3 && p.fps == 0 { "15" } else { "" })
         .Limit => (if p.limit == 0 { "Any size" } else { "${LIMITS[p.limit]} MB" }, if p.limit == 0 { "" } else { "Made to fit" })
         .Code => (if p.new_code { "HEVC" } else { "H.264" }, if p.new_code { "Smaller, for newer machines" } else { "Plays everywhere" })
         .Words => (if p.words == 0 { "Kept" } else if p.words == 1 { "In the picture" } else { "None" }, if p.words == 0 { "Can be turned off" } else { "" })
         .Sound => (if p.silent { "None" } else { "Kept" }, "")
+        .Rich => if SOUNDS[p.heard].whole { if p.coarse { ("16 bits", "As on a CD") } else { ("24 bits", "All there is") } } else { let i = s.rich(); ("${RICHES[i]} kbit/s", RICH_SAYS[i].clone()) }
+        .Hertz => ("${tenth(HERTZ[p.hz].to_f64() / 1000.0)} kHz", HERTZ_SAYS[p.hz].clone())
+        .Ways => match p.ways { 1 => ("Mono", "Half the size, for speech"), 2 => ("Stereo", ""), _ => ("As it is", "") }
+        .Which => match p.which { 0 => ("A number of them", "Evenly spread"), 1 => ("One every so often", ""), _ => ("Every frame", counted_frames(s.still_count())) }
+        .Many => { let n = s.still_count(); ("$n", if n < p.many { "There are no more" } else if n > 1 { "One every ${apart(s.still_long() / n.to_f64())}" } else { "From the middle" }) }
+        .Every => (apart(p.every), counted_frames(s.still_count()))
     }
 }
+fn apart(t: f64) -> str { if t < 1.0 { "${hundredth(t)} s" } else { lasting(t) } }
+pub fn counted_frames(n: u64) -> str { if n == 1 { "1 frame" } else { "$n frames" } }
+
+/// Opus has no use for more than 256.
+fn Session.rich(s: Session) -> u64 { if SOUNDS[s.plan.heard].end == "opus" { std.num.max(s.plan.rich, 1) } else { s.plan.rich } }
 
 /// The wish the lines come to. Its name is whole, and may be taken.
 pub fn Session.plan_wish(s: Session) -> Wish {
     let p = s.plan
-    let w = Wish { to: std.path.join(s.out_dir, "${s.line.text.trim()}.${PLAN_KINDS[p.kind]}") }
+    let w = Wish { to: std.path.join(s.out_dir, "${s.line.text.trim()}${s.plan_end()}") }
+    if p.sheet == 1 {
+        let q = SOUNDS[p.heard]
+        w.kbps = RICHES[s.rich()]
+        w.coarse = q.whole && p.coarse
+        w.alac = q.whole && q.end == "m4a"
+        w.hz = HERTZ[p.hz]
+        w.ways = if p.ways > 0 { p.ways } else { 0 }
+        return w
+    }
     if s.plan_has(.Sound) { w.silent = p.silent }
-    if s.just_sound() { return w }
     if p.good == 0 && p.kind != 3 { w.fast = true; return w }
     w.tall = TALLS[p.tall]
     w.fps = RATES[p.fps].to_f64()
@@ -90,17 +180,24 @@ pub fn Session.plan_wish(s: Session) -> Wish {
     w
 }
 
-/// About how heavy the file will be, and how long.
+/// About how heavy it will be, and how long.
 pub fn Session.plan_weight(s: Session) -> (u64, f64) {
     let e = s.as_cut()
+    if s.plan.sheet == 2 {
+        let (a, b) = new_size(e, s.facts, Wish { tall: TALLS[s.plan.high] })
+        return (((a * b).to_f64() * (if s.plan.jpg { 0.22 } else { 1.5 })).to_u64() * s.still_count(), s.still_long())
+    }
     let w = s.plan_wish()
     let secs = long(e.clips) / e.speed
+    if s.plan.sheet == 1 {
+        let q = SOUNDS[s.plan.heard]
+        let ways = if w.ways > 0 { w.ways } else { voice_ways(s.facts, s.voice) }
+        let bare = w.hz.to_f64() * (if w.coarse { 16.0 } else { 24.0 }) * ways.to_f64()
+        return (((if q.whole { bare * (if q.end == "wav" || q.end == "aiff" { 1.0 } else { 0.6 }) } else { w.kbps.to_f64() * 1000.0 }) * secs / 8.0).to_u64(), secs)
+    }
     let heard = if w.silent || s.facts.sounds.len() == 0 { 0.0 } else { 192_000.0 }
     let bits: f64 = match s.plan.kind {
         3 => { let (a, b) = new_size(e, s.facts, w); let k = std.f64.min(640.0 / std.num.max(a, b).to_f64(), 1.0); if w.tall > 0 { k = 1.0 }; (a * b).to_f64() * k * k * (if w.fps > 0.0 { w.fps } else { 15.0 }) * 1.9 }
-        4 => heard
-        5 => 48_000.0 * 24.0 * 2.0
-        6 => 48_000.0 * 24.0 * 1.1
         _ => if w.fast { s.facts.size.to_f64() * 8.0 / std.f64.max(s.facts.dur, 0.1) } else { let (a, b) = new_size(e, s.facts, w); wanted_rate(a, b, e, s.facts, w) + heard }
     }
     let n = (bits * secs / 8.0).to_u64()
@@ -109,25 +206,58 @@ pub fn Session.plan_weight(s: Session) -> (u64, f64) {
 
 fn round_to(v: u64, by: i64, n: u64) -> u64 { ((v.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64() }
 
+/// The next of `all` that isn't higher than the film.
+fn Session.next_tall(s: Session, from: u64, by: i64) -> u64 {
+    let i = from
+    for _ in 0..TALLS.len() { i = round_to(i, by, TALLS.len()); if TALLS[i].to_f64() < std.f64.min(s.facts.w, s.facts.h) { break } }
+    i
+}
+
 pub fn Session.turn_plan(mut s: Session, by: i64) {
     let l = PLAN_ROWS[s.row]
     if !s.plan_has(l) { return }
     s.planned = true
+    s.counted_in = ""
     match l {
         .Name => s.naming = true
         .Place => s.asks.push(.PickPlace)
-        .Kind => { s.plan.kind = round_to(s.plan.kind, by, PLAN_KINDS.len()); if s.facts.w <= 0.0 && s.plan.kind < 4 { s.plan.kind = if by > 0 { 4 } else { 6 } } }
+        .Kind => match s.plan.sheet { 1 => s.plan.heard = round_to(s.plan.heard, by, SOUNDS.len()), 2 => s.plan.jpg = !s.plan.jpg, _ => s.plan.kind = round_to(s.plan.kind, by, PLAN_KINDS.len()) }
         .Good => { s.plan.good = round_to(s.plan.good, by, GOODS.len()); if s.plan.good == 0 { let why = cant_be_fast(s.as_cut()); if !why.is_empty() { s.plan.good = if by > 0 { 1 } else { 3 } } } }
-        .Tall => {
-            // Never larger than it was filmed.
-            for _ in 0..TALLS.len() { s.plan.tall = round_to(s.plan.tall, by, TALLS.len()); if TALLS[s.plan.tall].to_f64() < std.f64.min(s.facts.w, s.facts.h) { break } }
-        }
+        // Never larger than it was filmed.
+        .Tall => if s.plan.sheet == 2 { s.plan.high = s.next_tall(s.plan.high, by) } else { s.plan.tall = s.next_tall(s.plan.tall, by) }
         .Fps => for _ in 0..RATES.len() { s.plan.fps = round_to(s.plan.fps, by, RATES.len()); if RATES[s.plan.fps].to_f64() < s.facts.fps - 0.5 { break } }
         .Limit => s.plan.limit = round_to(s.plan.limit, by, LIMITS.len())
         .Code => s.plan.new_code = !s.plan.new_code
         .Words => s.plan.words = round_to(s.plan.words, by, 3)
         .Sound => s.plan.silent = !s.plan.silent
+        .Rich => if SOUNDS[s.plan.heard].whole { s.plan.coarse = !s.plan.coarse } else { let was = s.rich(); s.plan.rich = round_to(was, by, RICHES.len()); if by < 0 && s.rich() == was { s.plan.rich = RICHES.len() - 1 } }
+        .Hertz => s.plan.hz = round_to(s.plan.hz, by, if SOUNDS[s.plan.heard].whole { 3 } else { 2 })
+        .Ways => s.plan.ways = round_to(s.plan.ways, by, 3)
+        .Which => s.plan.which = round_to(s.plan.which, by, 3)
+        .Many => {
+            // From where it is to the next round number, and no further than there are frames.
+            let n = s.still_count()
+            let to = n
+            if by > 0 { for m in MANIES { if m > n { to = m; break } } } else { for m in MANIES { if m < n { to = m } } }
+            s.plan.many = std.num.min(to, s.all_stills())
+        }
+        .Every => {
+            let to = s.plan.every
+            if by > 0 { for t in APARTS { if t > to + 0.001 { to = t; break } } } else { for t in APARTS { if t < s.plan.every - 0.001 { to = t } } }
+            s.plan.every = to
+        }
     }
+    // What was chosen for one kind of sound may be too much for the next.
+    if s.plan.sheet == 1 && !SOUNDS[s.plan.heard].whole && s.plan.hz == 2 { s.plan.hz = 0 }
+    s.rev += 1
+}
+
+/// Chooses kind `i` of the sheet that is open.
+pub fn Session.choose_kind(mut s: Session, i: u64) {
+    s.row = row_of(.Kind)
+    if s.plan.sheet == 1 && i < SOUNDS.len() { s.plan.heard = i; if !SOUNDS[i].whole && s.plan.hz == 2 { s.plan.hz = 0 } }
+    s.planned = true
+    s.naming = false
     s.rev += 1
 }
 
@@ -136,6 +266,21 @@ fn Session.next_line(mut s: Session, by: i64) {
     let i = s.row.to_i64()
     for _ in 0..n { i = (i + by + n) % n; if s.plan_has(PLAN_ROWS[i.to_u64()]) { break } }
     s.row = i.to_u64()
+    s.counted_in = ""
+}
+
+/// A number that is typed on the line for how many, or how far apart. Says whether the key belonged to one.
+fn Session.count_in_line(mut s: Session, k: Key) -> bool {
+    let l = PLAN_ROWS[s.row]
+    if !(l is .Many | .Every) || !s.plan_has(l) { return false }
+    if k.ch == RUBOUT && !s.counted_in.is_empty() { s.counted_in = s.counted_in[..s.counted_in.len() - 1].clone() }
+    else if k.ch >= '0' && k.ch <= '9' && !(k.ch == '0' && s.counted_in.is_empty() && l is .Many) || k.ch == '.' && l is .Every && !s.counted_in.contains(".") { if s.counted_in.len() < 6 { s.counted_in.push(std.text.from_scalar(k.ch)) } }
+    else { return false }
+    let v = std.num.parse_f64(s.counted_in) ?? 0.0
+    if v > 0.0 { if l is .Many { s.plan.many = std.num.clamp(v.to_u64(), 1, std.num.max(s.all_stills(), 1)) } else { s.plan.every = clampf(v, 0.01, 86_400.0) } }
+    s.planned = true
+    s.rev += 1
+    true
 }
 
 fn Session.exporting(mut s: Session, k: Key) needs { std.sys.Fs } {
@@ -144,14 +289,17 @@ fn Session.exporting(mut s: Session, k: Key) needs { std.sys.Fs } {
         if k.ch != '/' { let _ = s.line.key(k) }
         return
     }
+    if s.count_in_line(k) { return }
     match k.ch {
-        'j' | DOWN | TAB => s.next_line(1)
-        'k' | UP | BACK_TAB => s.next_line(-1)
+        TAB => s.next_sheet(1)
+        BACK_TAB => s.next_sheet(2)
+        'j' | DOWN => s.next_line(1)
+        'k' | UP => s.next_line(-1)
         'l' | RIGHT | ' ' => s.turn_plan(1)
         'h' | LEFT => s.turn_plan(-1)
         'i' | 'a' | 'n' => { s.row = 0; s.naming = true }
         'o' => s.asks.push(.PickPlace)
-        '0' | 'U' => { s.plan = Plan { kind: s.plan.kind }; s.rev += 1 }
+        '0' | 'U' => { let p = s.plan; s.plan = Plan { sheet: p.sheet, kind: p.kind, heard: p.heard }; s.rev += 1 }
         ':' => { let part = s.part; s.mode = s.under; s.ask_menu("w "); s.part = part }
         ENTER | 'w' => s.export()
         ESC | 'q' => { s.mode = s.under; s.part = .None }
@@ -159,8 +307,9 @@ fn Session.exporting(mut s: Session, k: Key) needs { std.sys.Fs } {
     }
 }
 
-/// Makes the film as the card says.
+/// Makes what the card says.
 pub fn Session.export(mut s: Session) needs { std.sys.Fs } {
+    if s.plan.sheet == 2 { s.take_stills(std.path.join(s.out_dir, s.line.text.trim())); s.mode = s.under; s.part = .None; return }
     let w = s.plan_wish()
     let e = s.as_cut()
     if w.fast { let why = cant_be_fast(e); if !why.is_empty() { s.warn(why); return } }

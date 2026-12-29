@@ -6,6 +6,7 @@ priv const TOOL: str = "kuro, for opening films in Kuro
   kuro                     the folder you are in
   kuro FOLDER              another folder
   kuro FILM [FILM]         a film, or several as one
+  kuro --update            get the newest Kuro
   kuro --version
 "
 
@@ -20,6 +21,7 @@ fn called(words: Vec<str>) -> u8 needs { std.sys.Host, std.sys.FsSys } {
             "--" => plain = true
             "-h" | "--help" => { let _ = try std.sys.Stdio.write_out(TOOL); return 0 }
             "-v" | "-V" | "--version" => { let _ = try std.sys.Stdio.write_out("Kuro $VERSION\n"); return 0 }
+            "--update" => { let (ok, said) = update_now(); if ok { let _ = try std.sys.Stdio.write_out("$said\n"); return 0 }; std.sys.Stdio.eprintln("kuro: $said"); return 1 }
             // For trying it, without anything coming up on the screen.
             "--hidden" => hidden = true
             _ => if w.starts_with("-") && w.len() > 1 { std.sys.Stdio.eprintln("kuro: there is no $w. Try kuro --help"); return 2 } else { paths.push(w.clone()) }
@@ -50,6 +52,41 @@ fn app_path() -> str needs { std.sys.Host } {
     let end = "/Contents/MacOS/kuro"
     let full = std.path.normalize(me)
     if full.ends_with(".app$end") { full[..full.len() - end.len()].clone() } else { "" }
+}
+
+/// The app, where a newer one can be put in its place. On a disk image or where the Mac keeps what it doesn't trust, no.
+fn own_app() -> str needs { std.sys.Host } {
+    let app = app_path()
+    if app.starts_with("/Volumes/") || app.contains("/AppTranslocation/") { "" } else { app }
+}
+
+/// Opens the app once more, with the film that was open. The new one starts by itself, so this one can go.
+fn again(s: kuro.Session) needs { std.sys.Host } {
+    if s.app.is_empty() { return }
+    let line: Vec<str> = ["/usr/bin/open", "-n", s.app.clone()]
+    if s.open { line.append_move(["--args", s.facts.path.clone()]) }
+    let _ = kuro.ran(line)
+}
+
+/// For the terminal: looks for a newer Kuro, gets it, and says how that went.
+fn update_now() -> (bool, str) needs { std.sys.Host } {
+    let c = std.sys.command("/usr/bin/curl")
+    for w in kuro.look_line() { std.sys.arg(mut c, w) }
+    let v = try { kuro.version_in(std.sys.Process.run(c)?.stderr) } catch { _ => "" }
+    if v.is_empty() { return (false, "GitHub couldn’t be reached") }
+    if !kuro.is_newer(v, VERSION) { return (true, "Kuro $VERSION is the newest") }
+    let app = own_app()
+    if app.is_empty() { return (false, "Kuro $v is out. Only the app in Applications can be updated from here") }
+    let p = std.sys.command("/bin/sh")
+    for w in kuro.put_line(v, app) { std.sys.arg(mut p, w) }
+    p.timeout_ns = 700_000_000_000
+    let how = try { kuro.how_it_went(std.sys.Process.run(p)?.stderr) } catch { _ => .Bad }
+    match how {
+        .In => (true, "Kuro $v is in. It is there the next time Kuro is opened")
+        .Offline => (false, "Kuro $v is out, but it couldn’t be downloaded")
+        .Shut => (false, "Kuro $v is out, but this account may not change $app")
+        .Bad => (false, "Kuro $v is out, but what came couldn’t be used. Nothing was changed")
+    }
 }
 
 /// The command inside the app.

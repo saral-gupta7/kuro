@@ -31,9 +31,17 @@ pub struct Wish {
     pub good: f64 = 1.0
     /// HEVC, which is smaller, instead of H.264.
     pub new_code: bool = false
+    /// The sound: thousands of bits a second, how often a second it is measured, how many channels, and for what is kept
+    /// whole whether 16 bits are enough. 0 is as usual, and as it was.
+    pub kbps: u64 = 0
+    pub hz: u64 = 0
+    pub ways: u64 = 0
+    pub coarse: bool = false
+    /// An .m4a that loses nothing.
+    pub alac: bool = false
 }
 
-pub const KINDS: [str; 9] = ["mp4", "mov", "mkv", "gif", "m4a", "wav", "flac", "png", "jpg"]
+pub const KINDS: [str; 13] = ["mp4", "mov", "mkv", "gif", "mp3", "m4a", "opus", "ogg", "wav", "aiff", "flac", "png", "jpg"]
 
 pub fn kind_of(path: str) -> str {
     let n = path.lower()
@@ -42,12 +50,12 @@ pub fn kind_of(path: str) -> str {
     if at == 0 { "" } else { n[at..].clone() }
 }
 
-fn only_sound(kind: str) -> bool { kind == "m4a" || kind == "wav" || kind == "flac" }
+pub fn only_sound(kind: str) -> bool { kind == "mp3" || kind == "m4a" || kind == "opus" || kind == "ogg" || kind == "wav" || kind == "aiff" || kind == "flac" }
 
 /// The number before the last `tail` letters; 0 when it is none.
 fn count_in(t: str, tail: u64) -> f64 { let d: str = t[..t.len() - tail]; std.num.parse_f64(d) ?? 0.0 }
 
-/// Reads what follows `:w`: a name, and in any order <25M, 720p, 30fps, fast, burn, silent.
+/// Reads what follows `:w`: a name, and in any order <25M, 720p, 30fps, 320k, fast, burn, silent.
 pub fn read_wish(text: str) -> Result<Wish, str> {
     let w = Wish {}
     let name = ""
@@ -60,6 +68,7 @@ pub fn read_wish(text: str) -> Result<Wish, str> {
         } else if low == "fast" { w.fast = true } else if low == "burn" { w.burn = true } else if low == "silent" { w.silent = true }
         else if low.ends_with("fps") && low.len() > 3 && count_in(low, 3) > 0.0 { w.fps = count_in(low, 3) }
         else if low.ends_with("p") && low.len() > 1 && count_in(low, 1) >= 16.0 { w.tall = count_in(low, 1).to_u64() }
+        else if low.ends_with("k") && low.len() > 2 && count_in(low, 1) >= 32.0 && count_in(low, 1) <= 512.0 { w.kbps = count_in(low, 1).to_u64() }
         else { if !name.is_empty() { name.push(" ") }; name.push(t) }
     }
     w.to = name.clone()
@@ -67,7 +76,7 @@ pub fn read_wish(text: str) -> Result<Wish, str> {
         let k = kind_of(name)
         let known = false
         for x in KINDS { if x == k { known = true } }
-        if !known { return .Err(if k.is_empty() { "Give the file an ending, such as .mp4" } else { "Kuro can’t write .$k. It writes mp4, mov, mkv, gif, m4a, wav and flac" }) }
+        if !known { return .Err(if k.is_empty() { "Give the file an ending, such as .mp4" } else { "Kuro can’t write .$k. It writes mp4, mov, mkv, gif, mp3, m4a, opus, ogg, wav, aiff and flac" }) }
     }
     if w.fast && (w.limit > 0 || w.tall > 0 || w.fps > 0.0 || w.burn) { return .Err("“fast” copies the film as it is, so it can’t change its size") }
     .Ok(move w)
@@ -112,6 +121,7 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
     let has_sound = !w.silent && kind != "gif" && !(quiet.len() > 0 && quiet[0] && e.clips.len() == 1)
     if w.fast { return fast(e, files, f, w, move line, secs, sound) }
     let just_sound = only_sound(kind)
+    let hz = if kind == "opus" || w.hz == 0 { 48000 } else { w.hz }
     let graph = ""
     let one_file = true
     for c in e.clips { if c.file != 0 { one_file = false } }
@@ -133,8 +143,8 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
             }
             if has_sound {
                 let none = c.file < quiet.len() && quiet[c.file]
-                if none { graph.push("aevalsrc=0:c=stereo:s=48000:d=${plain(c.len())}[a$i];") }
-                else { graph.push("[$i:${if c.file == 0 { voice.clone() } else { "a:0" }}]aresample=48000,asetpts=PTS-STARTPTS,apad=whole_dur=${plain(c.len())},atrim=0:${plain(c.len())}[a$i];") }
+                if none { graph.push("aevalsrc=0:c=stereo:s=$hz:d=${plain(c.len())}[a$i];") }
+                else { graph.push("[$i:${if c.file == 0 { voice.clone() } else { "a:0" }}]aresample=$hz,asetpts=PTS-STARTPTS,apad=whole_dur=${plain(c.len())},atrim=0:${plain(c.len())}[a$i];") }
             }
         }
         for i in 0..n { if !just_sound { graph.push("[v$i]") }; if has_sound { graph.push("[a$i]") } }
@@ -180,6 +190,9 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
     }
     if has_sound {
         graph.push(";[a]anull")
+        // Said here, as some that write sound take no more than two, and others none that stand at the sides.
+        let ways = if w.ways > 0 { w.ways } else if kind == "mp3" || kind == "opus" || kind == "ogg" { std.num.min(voice_ways(f, sound), 2) } else { 0 }
+        if ways > 0 { graph.push(",aformat=channel_layouts=${if ways == 1 { "mono" } else { "stereo" }}") }
         if e.speed != 1.0 {
             // One step does no more than twice as fast, or half.
             let left = e.speed
@@ -197,7 +210,7 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
     if has_sound { line.append_move(["-map", "[sound]"]) }
     if soft { line.append_move(["-map", "$extra:s", "-c:s", if kind == "mkv" { "srt" } else { "mov_text" }]) }
     line.append_move(["-map_metadata", "0", "-map_chapters", if e.clips.len() == 1 && e.clips[0].from < 0.01 && e.speed == 1.0 && (e.clips[0].to - f.dur).abs() < 0.1 { "0" } else { "-1" }])
-    let heard: f64 = if !has_sound { 0.0 } else if w.limit > 0 { clampf(w.limit.to_f64() * 8.0 / secs * 0.12, 32_000.0, 160_000.0) } else { 192_000.0 }
+    let heard: f64 = if !has_sound { 0.0 } else if w.limit > 0 { if just_sound { clampf(w.limit.to_f64() * 8.0 / secs * 0.95 * rest, 24_000.0, 320_000.0) } else { clampf(w.limit.to_f64() * 8.0 / secs * 0.12, 32_000.0, 160_000.0) } } else if w.kbps > 0 { w.kbps.to_f64() * 1000.0 } else { 192_000.0 }
     if !just_sound && kind != "gif" {
         let rate = wanted_rate(vw, vh, e, f, w)
         if w.limit > 0 { rate = std.f64.min(rate, std.f64.max((w.limit.to_f64() * 8.0 * 0.955 / secs - heard) * rest, 30_000.0)) }
@@ -209,8 +222,14 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
     }
     if has_sound {
         match kind {
-            "wav" => line.append_move(["-c:a", "pcm_s24le"])
-            "flac" => line.append_move(["-c:a", "flac"])
+            "wav" => line.append_move(["-c:a", if w.coarse { "pcm_s16le" } else { "pcm_s24le" }])
+            "aiff" => line.append_move(["-c:a", if w.coarse { "pcm_s16be" } else { "pcm_s24be" }])
+            "flac" => line.append_move(["-c:a", "flac", "-sample_fmt", if w.coarse { "s16" } else { "s32" }])
+            "mp3" => line.append_move(["-c:a", "libmp3lame", "-b:a", "${std.f64.min(heard, 320_000.0).to_u64()}", "-id3v2_version", "3"])
+            "opus" => line.append_move(["-c:a", "libopus", "-b:a", "${std.f64.min(heard, 256_000.0).to_u64()}"])
+            // Vorbis goes by how good it is to be. With a number of bits it refuses some that are asked for.
+            "ogg" => if w.limit > 0 { line.append_move(["-c:a", "libvorbis", "-b:a", "${std.f64.min(heard, 192_000.0).to_u64()}"]) } else { line.append_move(["-c:a", "libvorbis", "-q:a", plain(vorbis_good(heard / 1000.0))]) }
+            "m4a" => if w.alac { line.append_move(["-c:a", "alac", "-sample_fmt", if w.coarse { "s16p" } else { "s32p" }]) } else { line.append_move(["-c:a", "aac_at", "-b:a", "${heard.to_u64()}"]) }
             _ => line.append_move(["-c:a", "aac_at", "-b:a", "${heard.to_u64()}"])
         }
     }
@@ -219,6 +238,12 @@ pub fn recipe(e: Edit, files: [str], f: Facts, w: Wish, cube: str, subs: str, so
     line.push(w.to.clone())
     Recipe { line: move line, secs }
 }
+
+/// How many channels the sound has that is meant; two when nobody knows.
+fn voice_ways(f: Facts, sound: i64) -> u64 { for v in f.sounds { if (sound < 0 || v.index == sound) && v.channels > 0 { return v.channels } }; 2 }
+
+/// What Vorbis calls so many thousand bits a second.
+fn vorbis_good(k: f64) -> f64 { if k >= 256.0 { 8.0 + (k - 256.0) / 64.0 } else if k >= 128.0 { 4.0 + (k - 128.0) / 32.0 } else { std.f64.max((k - 64.0) / 16.0, 0.0) } }
 
 fn dye(all: [str], i: u64) -> str { if i < all.len() && !all[i].is_empty() { "setparams=${all[i][1..]}," } else { "" } }
 

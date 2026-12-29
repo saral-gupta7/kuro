@@ -68,7 +68,7 @@ pub struct Piece {
 
 /// Something that can be pressed.
 @derive(Copy, Eq)
-pub enum Hit { Play, Line, Loud, Go(u64), Tool(u64), Key(u32), Pace, Dial, Strip, Fine, Stride(u64), Slide(u64), Look(u64), Row(u64), Tile(u64), Lay(u64), Set(u64), Less(u64), More(u64), Size(u64), Dress(u64), Yes, No, Card, Skip, Stop, Outside, Pick, Last }
+pub enum Hit { Play, Line, Loud, Go(u64), Tool(u64), Key(u32), Pace, Dial, Strip, Fine, Stride(u64), Slide(u64), Look(u64), Row(u64), Tile(u64), Lay(u64), Set(u64), Less(u64), More(u64), Size(u64), Dress(u64), Yes, No, Card, Skip, Stop, Outside, Pick, Last, Leaf(u64), Sort(u64), Newer, Hush }
 @derive(Copy)
 pub struct Zone { pub at: Box4, pub hit: Hit, pub layer: u64 }
 
@@ -165,7 +165,15 @@ pub struct Face {
     pub held: Option<Hit> = .None
     list_top: u64 = 0
     list_of: str = ""
-    set_top: f64 = 0.0
+    /// How far the settings are scrolled, where they are going, how far they can go, and the line that was chosen last.
+    pub set_top: f64 = 0.0
+    pub set_to: f64 = 0.0
+    pub set_all: f64 = 0.0
+    set_row: u64 = 999
+    /// The news that is shown, how far it has come, and since when.
+    told: kuro.News = .None
+    told_by: f64 = 0.0
+    told_at: u64 = 0
     /// How far the library is scrolled, where it is going, and how fast.
     pub lib_top: f64 = 0.0
     pub lib_to: f64 = 0.0
@@ -534,6 +542,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     }
     f.layer = CARDS
     if f.s.info && f.s.open && !f.libraried() && !(f.s.mode is .Menu | .Help | .Search | .Export) { f.about(mut sh) }
+    if !(f.s.mode is .Menu && f.s.rack is .Settings) { f.set_row = 999 }
     match f.s.mode {
         .Menu => match f.s.rack { .Themes | .Folders => f.gallery(mut sh), .Settings => f.settings(mut sh), _ => f.column(mut sh) }
         .Rename => f.naming(mut sh)
@@ -544,6 +553,7 @@ pub fn Face.lay(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
         _ => ()
     }
     f.notice(mut sh)
+    f.news(mut sh)
 }
 
 /// For a picture of the window: the film, its ground and its light, which the Mac draws otherwise.

@@ -1,7 +1,7 @@
 /// Opens the window, listens, and keeps it true.
 namespace kuroapp
 
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.5.0"
 
 @derive(Copy, Eq)
 pub enum Poke { Down, Move, Up }
@@ -92,6 +92,9 @@ pub struct App {
     sampling: u64 = 0
     /// Something moves, so the next picture of the window is due at once.
     easing: bool = false
+    /// When to ask for a newer Kuro next, and since when the news of one has been on the screen.
+    next_look: u64 = 0
+    news_since: u64 = 0
 }
 
 priv fn colour(c: u32, a: f64) -> ui.Color { ui.Color.srgb(((c >> 16) & 255).to_u8(), ((c >> 8) & 255).to_u8(), (c & 255).to_u8(), a.to_f32()) }
@@ -335,7 +338,7 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
     let quiet = !shot.is_empty()
     let home = std.sys.Env.var_non_empty("HOME") ?? ""
     let kept = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "$home/.local/state"
-    let s = kuro.Session { home: home.clone(), store: "$kept/kuro" }
+    let s = kuro.Session { home: home.clone(), store: "$kept/kuro", version: VERSION, app: own_app() }
     s.read_state()
     // A picture of the window leaves nothing behind.
     if quiet { s.store = "" }
@@ -390,7 +393,9 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
         // by now, so nobody has to wait with it.
         let until = std.perf.now_ns() + 1_500_000_000
         while !quiet && !a.players_left(c) {
-            if std.perf.now_ns() > until { let _ = (try std.sys.Fs.remove_tree(dir)).ok(); reel.leave() }
+            if std.perf.now_ns() > until {
+                if a.f.s.again { again(a.f.s) }
+                 let _ = (try std.sys.Fs.remove_tree(dir)).ok(); reel.leave() }
             std.sys.Clock.sleep(std.time.millis(5))
         }
         std.tasks.Task.join_ok(move e1)
@@ -411,6 +416,7 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
     Shared.release_mutex(move now_two)
     let _ = (try std.sys.Fs.remove_tree(dir)).ok()
     sh.close()
+    if a.f.s.again { again(a.f.s) }
     if ok { 0 } else { 1 }
 }
 
@@ -593,6 +599,15 @@ fn App.answer_one(mut a: App, q: kuro.Ask, mut sh: ui.Window) needs { std.sys.Ho
         .Make { wish, clips } => a.make(wish, clips)
         .Batch { paths, does } => a.batch(paths, does)
         .Frame(name) => { a.still_to = a.f.s.out_path(name, " ${kuro.stamp(a.f.s.now, ".").replace(":", ".")}.png"); a.look_whole(.Keep) }
+        .Stills { what, clips } => {
+            let e = a.f.s.edit.clone()
+            e.clips = clips.clone()
+            let n = what.at.len()
+            let _ = a.hand(.Stills { e: move e, files: a.f.s.files.clone(), facts: a.f.s.facts.clone(), what: what.clone() }, "Taking ${kuro.counted_frames(n)}", n.to_f64())
+        }
+        .LookNew(asked) => { let _ = a.hand(.LookNew(asked), "", 0.0) }
+        .GetNew(v) => { let to = a.f.s.app.clone(); let _ = a.hand(.GetNew { version: v.clone(), app: to }, "", 0.0) }
+        .Browse(url) => if !a.quiet { let _ = kuro.ran(["/usr/bin/open", url.clone()]) }
         .CopyFrame => a.look_whole(.Copy)
         .ReadText => { a.f.s.say("Reading…"); a.look_whole(.Read) }
         .FindScenes => { let p = a.f.s.facts.path.clone(); let d = a.f.s.facts.dur; let _ = a.hand(.Scenes { path: p, large: std.f64.min(a.f.s.facts.w, a.f.s.facts.h) > 1440.0 }, "Finding the scenes", d) }
@@ -636,7 +651,13 @@ fn App.answer_one(mut a: App, q: kuro.Ask, mut sh: ui.Window) needs { std.sys.Ho
         .Stop => for b in a.busy { if !b.name.is_empty() { stop_job(a.dir, b.id) } }
         .Link(on) => a.link(on)
         .Close => { a.leave_film(); a.f.s.closed(); a.f.s.write_state(); if a.f.s.shelf.dir.is_empty() { a.f.s.go_home() } }
-        .Quit => a.quit = true
+        .Quit => {
+            let making = false
+            for b in a.busy { if !b.name.is_empty() { making = true } }
+            // What is being made is worth more than a newer Kuro.
+            if a.f.s.again && making { a.f.s.again = false; a.f.s.say("Something is still being made. Restart when it is done"); return }
+            a.quit = true
+        }
     }
 }
 
@@ -737,6 +758,12 @@ fn App.done_one(mut a: App, d: Done) needs { std.sys.Fs } {
             if why.is_empty() { a.f.s.say("Saved $name  ·  ${kuro.weight(size)}") } else if why == "stopped" { a.f.s.say("Stopped. Nothing was saved") } else { a.f.s.warn("$name wasn’t made: $why") }
             if a.f.s.shelf.dir == (std.path.parent(to) ?? "") { let dir = a.f.s.shelf.dir.clone(); let _ = a.f.s.shelf.look(dir) }
         }
+        .Shot { to, count, size, why } => {
+            let name = std.path.file_name(to) ?? to.clone()
+            if why.is_empty() { a.f.s.say("Saved ${kuro.counted_frames(count)} in $name  ·  ${kuro.weight(size)}") } else if why == "stopped" { a.f.s.say("Stopped. Nothing was saved") } else { a.f.s.warn("The frames weren’t saved: $why") }
+        }
+        .Newest { version, asked } => a.f.s.take_newest(version, asked, std.perf.now_ns())
+        .Got { version, how } => a.f.s.take_got(version, how)
         .Words { text, index, path } => if path == here || index < 0 { if text.is_empty() { a.f.s.warn("Those subtitles can’t be read") } else { a.f.s.words_loaded(text, index) } }
         .Scenes { path, all, ok } => {
             if path != here { return }
@@ -934,6 +961,9 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
         if doing != a.f.doing { a.f.doing = doing; a.f.s.rev += 1 }
         // Good news goes away by itself.
         if a.f.s.note != said { said = a.f.s.note.clone(); said_at = a.now } else if !said.is_empty() && a.now > said_at + (if a.f.s.bad { 6_000_000_000 } else { 2_200_000_000 }) { a.f.s.note = ""; a.f.s.rev += 1 }
+        // Not for a Kuro that is only being tried, nor in the first moments.
+        if a.f.s.set.updates && secs <= 0.0 && !a.f.s.app.is_empty() && settled && a.now > a.next_look { a.next_look = a.now + 21_600_000_000_000; a.f.s.check_update(false) }
+        a.tell_news()
         a.rest((a.now - before).to_f64() / 1e9)
         before = a.now
         if a.lost { a.lost = false; sh.set_visible(true); focused = false }
@@ -967,6 +997,20 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
         if !focused { ui.dispatch(mut sc, mut a, Msg.Start); focused = true }
     }
     a.mac.stay_awake(false)
+}
+
+/// News that nobody asked for is told once. It counts as told after a few seconds in sight; when a film goes on then, it
+/// goes too, and doesn't come back.
+fn App.tell_news(mut a: App) needs { std.sys.Fs } {
+    if a.f.s.news_till > 0 && a.now > a.f.s.news_till { a.f.s.hush_news() }
+    if !(a.f.s.news is .Out(_)) || a.f.s.news_asked { a.news_since = 0; return }
+    if a.f.s.has_news() {
+        if a.news_since == 0 { a.news_since = a.now }
+        if a.now > a.news_since + 3_000_000_000 && a.f.s.saw_news() { a.f.s.write_state() }
+        return
+    }
+    if a.news_since > 0 && a.now > a.news_since + 3_000_000_000 { a.f.s.hush_news() }
+    a.news_since = 0
 }
 
 fn is_move(m: Msg) -> bool { if m is .Point { how, .. } { how is .Move } else { false } }
@@ -1055,6 +1099,7 @@ fn App.ease(mut a: App, dt0: f64) {
         a.easing = true
         a.f.s.rev += 1
     }
+    if a.f.set_top != a.f.set_to { a.f.set_top = nearer(a.f.set_top, a.f.set_to, if moves { 1.0 - 0.5f64.pow(dt / 0.042) } else { 1.0 }, 0.3); a.easing = true; a.f.s.rev += 1 }
     // The strip goes to the next picture and isn't there at once.
     if a.f.base() is .Fine {
         let far = a.f.s.now - a.f.fine_at
@@ -1164,6 +1209,8 @@ fn App.press(mut a: App, k: kuro.Key) needs { std.sys.Fs } {
         a.f.s.rev += 1
         if k.ch == kuro.ESC || k.ch == 'i' || k.ch == 'q' || k.ch == kuro.ENTER { return }
     }
+    // News is put away first, where Esc has nothing open to close.
+    if k.ch == kuro.ESC && a.f.s.has_news() && (a.f.s.mode is .Watch | .Library || a.f.s.homed && a.f.s.rack is .Folders) { a.f.s.hush_news(); a.f.s.write_state(); return }
     a.f.s.press(k)
 }
 
@@ -1251,6 +1298,12 @@ fn App.chord(mut a: App, ch: u32, shift: bool, sh: ui.Window) needs { std.sys.Fs
 
 fn App.wheel(mut a: App, dx: f64, dy: f64, zoom: bool, fine: bool) needs { std.sys.Fs } {
     a.stirred = a.now
+    if a.f.s.mode is .Menu && a.f.s.rack is .Settings {
+        a.f.set_to = kuro.clampf(a.f.set_to + (if fine { dy } else { dy * 70.0 }), 0.0, a.f.set_all)
+        if fine { a.f.set_top = a.f.set_to }
+        a.f.s.rev += 1
+        return
+    }
     if a.f.s.mode is .Menu | .Search | .Help | .Export {
         a.scrolled += dy
         // Tiles are taller than lines.
@@ -1341,6 +1394,10 @@ fn App.press_on(mut a: App, h: Hit, clicks: u32, add: bool, sh: ui.Window) needs
         .Tile(i) => { let was = a.f.s.shelf.at; a.f.s.shelf.at = i; a.f.s.rev += 1; if a.f.s.set.compact && i != was && !add { return }; if add { a.key('x'); a.f.s.shelf.at = i } else if a.f.s.mode is .Library { a.f.s.enter_film() } }
         .Outside => { if a.f.s.mode is .Export { a.f.s.naming = false }; a.key(kuro.ESC) }
         .Yes => if a.f.s.mode is .Export { a.f.s.export() } else { a.key(kuro.ENTER) }
+        .Leaf(i) => a.f.s.turn_sheet(i)
+        .Sort(i) => a.f.s.choose_kind(i)
+        .Newer => a.f.s.run("update")
+        .Hush => { a.f.s.hush_news(); a.f.s.write_state() }
         .No => a.key('n')
         .Skip => if a.f.s.intro() is .Some(t) { a.f.s.go(t, true) }
         .Stop => a.f.s.run("stop")
