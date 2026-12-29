@@ -30,6 +30,8 @@ pub enum Ask {
     Make { wish: Wish, clips: Vec<Clip> }
     Batch { paths: Vec<str>, does: str }
     Frame(str)
+    /// Many pictures at once, as files of their own.
+    Stills { what: Stills, clips: Vec<Clip> }
     ReadText
     FindScenes
     FindSilence
@@ -48,6 +50,10 @@ pub enum Ask {
     Look
     Stop
     Link(bool)
+    /// Whether there is a newer Kuro; and to put the newest in place of this one, which is no older than `str`.
+    LookNew(bool)
+    GetNew(str)
+    Browse(str)
     Close
     Quit
 }
@@ -159,6 +165,8 @@ pub struct Session {
     pub plan: Plan = Plan {}
     planned: bool = false
     pub naming: bool = false
+    /// A number that is being typed on a line of the export.
+    counted_in: str = ""
     pub out_dir: str = ""
     pub help_at: u64 = 0
     pub note: str = ""
@@ -177,10 +185,22 @@ pub struct Session {
     maps: Vec<(u32, str)> = []
     /// Whether terminals know the `kuro` command.
     pub linked: bool = false
+    /// What there is to tell of a newer Kuro, whether somebody asked, and until when it stands; 0 is until it is put away.
+    pub news: News = .None
+    pub news_asked: bool = false
+    pub news_till: u64 = 0
+    /// The version that was told of last. Nobody is told of one twice.
+    pub told: str = ""
+    /// The version this is, the app it is in, and the version that lies in its place already.
+    pub version: str = ""
+    pub app: str = ""
+    put: str = ""
+    /// It is to be opened again once it is closed.
+    pub again: bool = false
 }
 
 @derive(Copy)
-pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2, pub glass: bool = false, pub compact: bool = false, pub looks: bool = true }
+pub struct Settings { pub resume: bool = true, pub words: bool = true, pub step: f64 = 5.0, pub words_size: f64 = 1.0, pub skip: bool = false, pub loop_: bool = false, pub theme: u64 = 0, pub moves: bool = true, pub glows: bool = true, pub tiles: u64 = 2, pub glass: bool = false, pub compact: bool = false, pub looks: bool = true, pub updates: bool = true }
 
 pub fn Session.say(mut s: Session, t: str) { s.note = t.clone(); s.bad = false; s.rev += 1 }
 pub fn Session.warn(mut s: Session, t: str) { s.note = t.clone(); s.bad = true; s.rev += 1 }

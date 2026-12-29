@@ -35,6 +35,11 @@ cp assets/fonts/Newsreader-OFL.txt "$app/Contents/Resources/licences/Newsreader.
 # FFmpeg is under the LGPL, dav1d under the BSD licence. What they were built from and how is in scripts/ffmpeg.sh.
 cp vendor/build/ffmpeg-*/COPYING.LGPLv2.1 "$app/Contents/Resources/licences/FFmpeg.txt"
 cp vendor/build/dav1d-*/COPYING "$app/Contents/Resources/licences/dav1d.txt"
+# For saving sound: LAME under the LGPL, Opus, Ogg and Vorbis under BSD licences.
+cp vendor/build/lame-*/COPYING "$app/Contents/Resources/licences/LAME.txt"
+cp vendor/build/opus-*/COPYING "$app/Contents/Resources/licences/Opus.txt"
+cp vendor/build/libvorbis-*/COPYING "$app/Contents/Resources/licences/Vorbis.txt"
+cp vendor/build/libogg-*/COPYING "$app/Contents/Resources/licences/Ogg.txt"
 cp scripts/ffmpeg.sh "$app/Contents/Resources/licences/how-ffmpeg-was-built.sh"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -82,7 +87,9 @@ PLIST
 plutil -lint -s "$app/Contents/Info.plist"
 codesign --force --sign "${SIGN_ID:--}" "$app/Contents/Frameworks/libfilm.dylib"
 codesign --force --sign "${SIGN_ID:--}" "$app/Contents/MacOS/ffmpeg"
-codesign --force --sign "${SIGN_ID:--}" "$app"
+# Without a certificate a signature stands for one build only, and the Mac would ask about Movies and Desktop anew after
+# every update. This says that all of them are the same app.
+codesign --force --sign "${SIGN_ID:--}" -r='designated => identifier "xyz.srlgpta.kuro"' "$app"
 codesign --verify --deep --strict "$app"
 rm -rf dist/Kuro.app
 cp -R "$app" dist/Kuro.app

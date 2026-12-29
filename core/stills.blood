@@ -1,0 +1,58 @@
+/// Frames of a film as pictures: which ones are taken, and where they go.
+namespace kuro
+
+/// Pictures to be taken. `at` are times in the parts they are taken from, as those follow each other.
+pub struct Stills { pub to: str, pub stem: str, pub jpg: bool = false, pub tall: u64 = 0, pub at: Vec<f64> = [] }
+
+/// How long the part is that frames are taken from, and how many there are in it.
+fn Session.still_long(s: Session) -> f64 { if s.part is .Some((a, b)) { std.f64.max(b - a, 0.0) } else { s.dur() } }
+fn Session.all_stills(s: Session) -> u64 { std.num.max((s.still_long() / s.frame() + 0.02).floor().to_u64(), 1) }
+
+/// How many are taken as the card stands.
+pub fn Session.still_count(s: Session) -> u64 {
+    let all = s.all_stills()
+    match s.plan.which { 0 => std.num.clamp(s.plan.many, 1, all), 1 => std.num.clamp(((s.still_long() - s.frame() * 0.5) / s.plan.every).ceil().to_u64(), 1, all), _ => all }
+}
+
+/// When the `i`th of `n` frames is. Always in the middle of a picture, so that it is never the one before.
+pub fn Session.still_time(s: Session, i: u64, n: u64) -> f64 {
+    let one = s.frame()
+    let t = match s.plan.which { 0 => (i.to_f64() + 0.5) * s.still_long() / n.to_f64(), 1 => i.to_f64() * s.plan.every, _ => i.to_f64() * one }
+    let last = s.all_stills() - 1
+    (std.num.min((t / one + 0.02).floor().to_u64(), last).to_f64() + 0.5) * one
+}
+
+fn Session.take_stills(mut s: Session, want: str) needs { std.sys.Fs } {
+    let n = s.still_count()
+    let at: Vec<f64> = []
+    for i in 0..n { at.push(s.still_time(i, n)) }
+    // A folder has no ending, so a dot in its name says nothing.
+    let to = want.clone()
+    for k in 2..9999u64 { if !(std.sys.Fs.exists(to) ?? false) { break }; to = "$want $k" }
+    let base = std.path.file_name(s.facts.path) ?? "film"
+    let k = kind_of(base)
+    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+    let clips = s.as_cut().clips
+    s.asks.push(.Stills { what: Stills { to, stem, jpg: s.plan.jpg, tall: TALLS[s.plan.high], at: move at }, clips: move clips })
+}
+
+/// `:frames` opens the card; `:frames 12`, `:frames 5s` and `:frames all` take them at once.
+fn Session.frames_as(mut s: Session, rest: str) needs { std.sys.Fs } {
+    if s.facts.w <= 0.0 { s.warn("There are no pictures in it"); return }
+    if rest.is_empty() { s.ask_export_as(2); return }
+    let was = s.plan
+    let gap = rest.ends_with("s")
+    let v = std.num.parse_f64(if gap { rest[..rest.len() - 1].trim() } else { rest.clone() }) ?? 0.0
+    if rest == "all" { s.plan.which = 2 } else if v > 0.0 && gap { s.plan.which = 1; s.plan.every = v } else if v >= 1.0 { s.plan.which = 0; s.plan.many = v.to_u64() } else { s.warn("Try :frames 12, :frames 5s or :frames all"); return }
+    s.plan.sheet = 2
+    s.take_stills(std.path.join(std.path.parent(s.facts.path) ?? "/", s.usual_name()))
+    s.plan = was
+    s.part = .None
+}
+
+/// 007 of 250: as many digits as the last one has, so that they stand in order everywhere.
+pub fn numbered(i: u64, n: u64) -> str {
+    let t = "$i"
+    while t.len() < std.num.max("$n".len(), 2) { t = "0$t" }
+    t
+}

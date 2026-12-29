@@ -45,6 +45,8 @@
 - **Take out silences.** `:g/silence/d` removes every pause. `:g/word/d` removes the lines with a word in them.
 - **Words.** Load, search, move, save or burn in subtitles, and copy the text you see in a picture.
 - **Export.** Choose format, quality, size, codec and sound, or name a size and have it made to fit.
+- **Only the sound.** MP3, AAC, Opus, OGG, WAV, AIFF, FLAC or ALAC, with the quality, sample rate and channels you choose.
+- **Frames as pictures.** Any number of them spread over the film, one every few seconds, or all of them, as PNG or JPG.
 - **Find your films.** Home shows the folders with films in them. `/` lists the films in the one you are in.
 - **Tiles or compact.** `c` turns the library into a compact list, with a large picture of the film and its facts beside it.
 - **Make it yours.** 29 themes, a calm mode, a window of glass, and `:map` for any key.
@@ -67,7 +69,7 @@
 
 You need a Mac with Apple silicon and macOS 15 or later. There is no version for Intel Macs, Windows or Linux.
 
-1. Download [kuro-macos-arm64.dmg](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg) (15 MB). Installed, it takes 25 MB.
+1. Download [kuro-macos-arm64.dmg](https://kuro.srlgpta.xyz/kuro-macos-arm64.dmg) (15 MB). Installed, it takes 26 MB.
 2. Open it and drag **Kuro** into **Applications**.
 3. Open Kuro. The first time, macOS will block it.
 
@@ -77,14 +79,18 @@ Kuro is **not signed with an Apple Developer certificate and has not been notari
 2. Open **System Settings**, then **Privacy & Security**.
 3. Scroll down to the message about Kuro and click **Open Anyway**.
 
-Apple describes the same steps in [Safely open apps on your Mac](https://support.apple.com/en-us/102445). There is no automatic updater: new versions appear on the website.
+Apple describes the same steps in [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
+
+### Updates
+
+When a newer Kuro is out, a small note says so, once for each version. **Update** fetches the newest one and puts it in place, and **Restart** opens it. `:update` looks at any time, as does `kuro --update` in a terminal. To hear nothing of new versions, turn off **Tell me of a newer Kuro** in Settings.
 
 ## Getting started
 
 1. Kuro opens on **Home**. Choose a folder, or type a name or a path.
 2. `Space` plays and pauses, `h` and `l` go back and on, `f` makes the window small and large again.
 3. `v` starts editing, `K` is for colour, `t` goes picture by picture, `gs` opens the dial for the speed.
-4. `gx` exports. It always makes a new file.
+4. `gx` exports the film, only its sound, or frames of it. `Tab` goes from one to the next. It always makes a new file.
 5. `?` shows every key, and `:` everything there is to do.
 
 You don’t have to know Vim, and the main actions have buttons too.
@@ -177,7 +183,9 @@ These are the ones to begin with. `?` in Kuro has them all, and so does [the web
 |---|---|
 | `:w film.mp4 <25M` | Export at once, made to fit a size. Also `720p`, `30fps`, `silent` |
 | `:gif` | Make a GIF |
-| `:audio` | Save only the sound |
+| `:sound` | Export only the sound, with everything to choose from |
+| `:audio name.mp3` | Save the sound at once. The ending says the format |
+| `:frames 12` | Twelve frames as pictures. Also `5s` for one every five seconds, and `all` |
 | `:trim 0:10 0:20` | Keep only a stretch |
 | `:g/silence/d` | Take out every silence |
 | `:sub file` | Load subtitles. `:w burn` puts them into the picture |
@@ -185,6 +193,7 @@ These are the ones to begin with. `?` in Kuro has them all, and so does [the web
 | `:argdo w .mp4` | Do it to all the films that are chosen |
 | `:compact` | The library as a list, or as tiles |
 | `:theme` | Change the colours |
+| `:update` | Look for a newer Kuro |
 
 ## Formats
 
@@ -192,7 +201,9 @@ These are the ones to begin with. `?` in Kuro has them all, and so does [the web
 |---|---|
 | **Play** | MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, TS, MXF, OGV and 3GP, with H.264, HEVC, VP9, AV1 or ProRes inside, and sound files |
 | **Subtitles** | SRT, VTT, ASS and SSA, beside the film or inside it |
-| **Export** | MP4, MOV, MKV, GIF, M4A, WAV and FLAC, with H.264 or HEVC |
+| **Export** | MP4, MOV, MKV and GIF, with H.264 or HEVC |
+| **Export, only the sound** | MP3, AAC, Opus, OGG, WAV, AIFF, FLAC and ALAC |
+| **Export, frames** | PNG and JPG |
 
 ## Memory
 
@@ -204,18 +215,18 @@ What each app keeps in memory while a film fills the screen:
 | 2K VP9 | 97 MB | 107 MB |
 | 4K HDR | 268 MB | 381 MB |
 
-Medians of three runs on an M2 Pro with 16 GB, December 2026: Kuro 0.3.0 against mpv 0.42 with hardware decoding. The app takes 25 MB on disk.
+Medians of three runs on an M2 Pro with 16 GB, December 2026: Kuro 0.3.0 against mpv 0.42 with hardware decoding. The app takes 26 MB on disk.
 
 ## Privacy and your files
 
-- **It never goes online.** There is no account, no analytics and no updater, and FFmpeg is built without its networking.
+- **It goes online for one thing.** It asks GitHub whether there is a newer Kuro, when it starts and every six hours, and downloads that version if you press **Update**. Nothing about you or your films is sent. **Tell me of a newer Kuro** in Settings turns the asking off. There is no account and no analytics, and FFmpeg is built without its networking.
 - **Films are never changed.** Cuts, colours and speed are a list of changes until you export, and an export never writes over a file that is there.
 - **Deleting moves a film to the Bin**, where you can restore it.
 - **It looks for films** in Movies, Downloads, Desktop and Documents. macOS asks you first, and **Look for films** in Settings turns it off.
 
 Kuro keeps its settings, the folders you opened, and where you were in each film with its changes in `~/.local/state/kuro`. It is not sandboxed, and nobody independent has audited it.
 
-To check the networking yourself, run this. It should print nothing:
+Kuro asks through macOS’s own `curl`, and has no networking code of its own. To check that, run this. It should print nothing:
 
 ```sh
 cd /Applications/Kuro.app/Contents
@@ -244,7 +255,7 @@ rm -r ~/.config/kuro         # only if you made a configuration file
 
 ## Build from source
 
-You need a Mac with Apple silicon, Xcode’s command line tools, Python 3, `ninja`, `nasm` and `pkg-config`, and [Blood](https://github.com/anomalyco/blood). Version 0.4.0 was built with Blood 0.0.23.
+You need a Mac with Apple silicon, Xcode’s command line tools, Python 3, `ninja`, `nasm` and `pkg-config`, and [Blood](https://github.com/anomalyco/blood). Version 0.5.0 was built with Blood 0.0.23.
 
 ```sh
 scripts/ffmpeg.sh      # once: fetches FFmpeg and dav1d, and builds the slim library Kuro uses

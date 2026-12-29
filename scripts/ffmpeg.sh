@@ -1,10 +1,15 @@
 #!/bin/bash
 # Builds the slim FFmpeg that Kuro plays with, and the `ffmpeg` helper it exports with. Both use one library, libfilm.dylib.
-# LGPL only, no network, no autodetected libraries. It is built in vendor/ and lands in reel/vendor/.
+# LGPL only, no network, no autodetected libraries. LAME, Opus and Vorbis are for saving the sound alone.
+# It is built in vendor/ and lands in reel/vendor/.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ff=9.1  ff_sum=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 da=1.6.0 da_sum=5df52713ac44bb3465aa423ff6000974a783ff09d6b0bff4099488ea30bdc061
+mp=4.1   mp_sum=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
+op=1.6.1 op_sum=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+og=1.3.6 og_sum=83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
+vo=1.3.7 vo_sum=b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b
 export MACOSX_DEPLOYMENT_TARGET=14.0
 out="$root/reel/vendor" src="$root/vendor/src" work="$root/vendor/build"
 mkdir -p "$src" "$work"
@@ -16,6 +21,10 @@ get() { # url file sum
 }
 get "https://ffmpeg.org/releases/ffmpeg-$ff.tar.xz" "ffmpeg-$ff.tar.xz" "$ff_sum"
 get "https://code.videolan.org/videolan/dav1d/-/archive/$da/dav1d-$da.tar.bz2" "dav1d-$da.tar.bz2" "$da_sum"
+get "https://downloads.sourceforge.net/project/lame/lame/$mp/lame-$mp.tar.gz" "lame-$mp.tar.gz" "$mp_sum"
+get "https://ftp.osuosl.org/pub/xiph/releases/opus/opus-$op.tar.gz" "opus-$op.tar.gz" "$op_sum"
+get "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-$og.tar.gz" "libogg-$og.tar.gz" "$og_sum"
+get "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-$vo.tar.xz" "libvorbis-$vo.tar.xz" "$vo_sum"
 [ -d "$work/ffmpeg-$ff" ] || tar -xf "$src/ffmpeg-$ff.tar.xz" -C "$work"
 [ -d "$work/dav1d-$da" ] || tar -xf "$src/dav1d-$da.tar.bz2" -C "$work"
 
@@ -31,16 +40,30 @@ if [ ! -f "$out/lib/libdav1d.a" ]; then
   ninja -C "$work/dav1d-build" install
 fi
 
+# Builds one of the encoders for sound, unless it is there.
+sound() { # archive library options
+  [ -f "$out/lib/$2" ] && return
+  local dir="$work/${1%.tar.*}"
+  [ -d "$dir" ] || tar -xf "$src/$1" -C "$work"
+  # Vorbis still asks for something Apple's linker has forgotten.
+  perl -pi -e 's/-force_cpusubtype_ALL//g' "$dir/configure"
+  (cd "$dir" && PKG_CONFIG_PATH="$out/lib/pkgconfig" ./configure --prefix="$out" --disable-shared --enable-static "${@:3}" && make -j"$(sysctl -n hw.ncpu)" && make install)
+}
+sound "lame-$mp.tar.gz" libmp3lame.a --disable-frontend --disable-decoder
+sound "opus-$op.tar.gz" libopus.a --disable-doc --disable-extra-programs
+sound "libogg-$og.tar.gz" libogg.a
+sound "libvorbis-$vo.tar.xz" libvorbis.a --disable-docs --disable-examples --disable-oggtest
+
 cd "$work/ffmpeg-$ff"
 export PKG_CONFIG_PATH="$out/lib/pkgconfig"
 ./configure --prefix="$out" --cc=clang --enable-static --disable-shared --disable-autodetect \
   --disable-doc --disable-debug --disable-network --disable-ffplay --disable-ffprobe \
   --disable-avdevice --enable-pthreads --enable-videotoolbox --enable-audiotoolbox \
-  --enable-zlib --enable-bzlib --enable-iconv --extra-libs=-liconv --enable-libdav1d --pkg-config-flags=--static \
+  --enable-zlib --enable-bzlib --enable-iconv --extra-libs=-liconv --enable-libdav1d --enable-libmp3lame --enable-libopus --enable-libvorbis --disable-decoder=libopus --extra-cflags="-I$out/include" --extra-ldflags="-L$out/lib" --pkg-config-flags=--static \
   --disable-filters --enable-filter=aevalsrc,aformat,alimiter,anull,apad,aresample,aselect,asetnsamples,asetpts,asplit,atempo,atrim,concat,crop,ebur128,format,fps,hflip,hwdownload,lut3d,null,overlay,pad,palettegen,paletteuse,rotate,scale,select,setparams,setpts,setsar,showinfo,silencedetect,split,transpose,trim,vflip,volume \
   --disable-encoders --disable-muxers --disable-protocols --disable-indevs --disable-outdevs \
-  --enable-encoder=h264_videotoolbox,hevc_videotoolbox,prores_videotoolbox,prores_ks,aac,aac_at,alac,flac,opus,vorbis,ac3,pcm_s16le,pcm_s24le,pcm_f32le,gif,png,mjpeg,rawvideo,wrapped_avframe,srt,subrip,ass,ssa,webvtt,mov_text \
-  --enable-muxer=mp4,mov,ipod,matroska,webm,gif,adts,flac,ogg,opus,wav,aiff,srt,webvtt,ass,image2,image2pipe,null,rawvideo,concat,hash,framemd5,mpegts,ac3 \
+  --enable-encoder=h264_videotoolbox,hevc_videotoolbox,prores_videotoolbox,prores_ks,aac,aac_at,alac,flac,libmp3lame,libopus,libvorbis,ac3,pcm_s16le,pcm_s24le,pcm_s16be,pcm_s24be,pcm_f32le,gif,png,mjpeg,rawvideo,wrapped_avframe,srt,subrip,ass,ssa,webvtt,mov_text \
+  --enable-muxer=mp4,mov,ipod,matroska,webm,gif,adts,flac,ogg,opus,mp3,wav,aiff,srt,webvtt,ass,image2,image2pipe,null,rawvideo,concat,hash,framemd5,mpegts,ac3 \
   --enable-protocol=file,pipe,concat,data
 make -j"$(sysctl -n hw.ncpu)"
 make install
@@ -51,6 +74,7 @@ printf '%s\n' '_av_*' '_avcodec_*' '_avformat_*' '_avfilter_*' '_avio_*' '_avuti
 clang -dynamiclib -o "$a/libfilm.dylib" -install_name "$a/libfilm.dylib" -exported_symbols_list "$work/seen" -Wl,-dead_strip \
   -Wl,-force_load,"$a/libavformat.a" -Wl,-force_load,"$a/libavcodec.a" -Wl,-force_load,"$a/libavfilter.a" \
   -Wl,-force_load,"$a/libavutil.a" -Wl,-force_load,"$a/libswscale.a" -Wl,-force_load,"$a/libswresample.a" "$a/libdav1d.a" \
+  "$a/libmp3lame.a" "$a/libopus.a" "$a/libvorbisenc.a" "$a/libvorbis.a" "$a/libogg.a" \
   -lz -lbz2 -liconv "${frameworks[@]}"
 strip -x "$a/libfilm.dylib"
 clang -o "$b/ffmpeg" $(find fftools -name '*.o') -L"$a" -lfilm -lz -Wl,-dead_strip "${frameworks[@]}"

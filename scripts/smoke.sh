@@ -51,7 +51,22 @@ makes "smaller, slower, mute" h264.mp4  ':w f.mp4 360p 15fps silent~' f.mp4 '640
 makes "HDR stays HDR"        hdr10.mkv  ':w g.mp4 720p~'            g.mp4   'yuv420p10le.*smpte2084'
 makes "words burnt in"       talk.mkv   'S:w h.mp4 burn~'           h.mp4   'h264'
 makes "a GIF"                scenes.mp4 ':w i.gif~'                 i.gif   'gif'
-for k in m4a wav flac; do makes "only the sound, .$k" talk.mkv ":w j.$k~" "j.$k" 'Audio'; done
+for k in mp3 m4a opus ogg wav aiff flac; do makes "only the sound, .$k" talk.mkv ":w j.$k~" "j.$k" 'Audio'; done
+makes "sound from six channels"  surround.mkv ':w s.opus~'       s.opus  'opus.*stereo'
+makes "MP3 from the card"    h264.mp4   ':sound~jljl~'              h264.mp3 'mp3.*44100.*192 kb'
+makes "ALAC from the card"   h264.mp4   ':sound~h~'                 h264.m4a 'alac'
+# frames NAME FILM KEYS FOLDER HOW-MANY KIND SIZE: the folder has to hold that many pictures, each different.
+frames() {
+  run "$p/$2" --keys "$3"
+  local n; n="$(ls "$p/$4" 2>/dev/null | grep -c "\.$6$")"
+  if [ "$n" = "$5" ] && [ "$(cat "$p/$4"/* | wc -c)" -gt 1000 ] && [[ "$("$ff" -hide_banner -i "$p/$4/$(ls "$p/$4" | head -1)" 2>&1)" =~ $7 ]] && [ "$(cd "$p/$4" && shasum * | cut -c1-40 | sort -u | wc -l | tr -d ' ')" = "$5" ]; then good "$1"; else fail "$1" "$n: $(ls "$p" | tr '\n' ' ')"; fi
+  rm -rf "$p/$4"
+}
+frames "twelve frames"        h264.mp4   ':frames~~'                 'h264 frames' 12 png 1280x720
+frames "37 of them, as JPG"   h264.mp4   ':frames~j37jl~'            'h264 frames' 37 jpg 1280x720
+frames "one a second"         vp9.webm   ':frames 1s~'               'vp9 frames'   6 png .
+frames "every frame, cut and turned" h264.mp4 ':1~d$r:frames all~'   'h264 frames' 30 png 720x1280
+frames "frames of HDR"        hdr10.mkv  ':frames 3~'                'hdr10 frames' 3 png .
 makes "webm to mp4"          vp9.webm   ':w k.mp4~'                 k.mp4   'h264.*bt709'
 makes "twice as fast"        h264.mp4   ':speed 2~:w l.mp4~'        l.mp4   '00:00:03\.0'
 makes "exported from the card" h264.mp4 'gx~'                 'h264 copy.mp4' 'h264.*1280x720'

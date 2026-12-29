@@ -5,7 +5,7 @@ namespace kuro
 /// waits for more.
 pub struct Action { pub name: str, pub keys: str, pub does: str }
 
-pub const ACTIONS: [Action; 51] = [
+pub const ACTIONS: [Action; 54] = [
     Action { name: "Edit", keys: "v", does: "v" }
     Action { name: "Colour", keys: "K", does: "K" }
     Action { name: "All films here", keys: "-", does: "-" }
@@ -13,6 +13,8 @@ pub const ACTIONS: [Action; 51] = [
     Action { name: "Find a film here", keys: "/", does: "/" }
     Action { name: "Remove silences", keys: ":g/silence/d", does: ":g/silence/d" }
     Action { name: "Export…", keys: "gx", does: "gx" }
+    Action { name: "Export the sound…", keys: ":sound", does: ":sound" }
+    Action { name: "Export frames…", keys: ":frames", does: ":frames" }
     Action { name: "Compare files…", keys: ":vs", does: ":vs " }
     Action { name: "Search what is said", keys: "g/", does: "g/" }
     Action { name: "Open a file", keys: "o", does: "o" }
@@ -54,6 +56,7 @@ pub const ACTIONS: [Action; 51] = [
     Action { name: "Show it in the Finder", keys: "O", does: "O" }
     Action { name: "Next film in the folder", keys: "J", does: "J" }
     Action { name: "Settings", keys: "⌘,", does: ":settings" }
+    Action { name: "Look for a newer Kuro", keys: ":update", does: ":update" }
     Action { name: "Every key", keys: "?", does: ":help" }
     Action { name: "The welcome", keys: ":welcome", does: ":welcome" }
     Action { name: "Quit", keys: ":qa", does: ":qa" }
@@ -62,7 +65,7 @@ pub const ACTIONS: [Action; 51] = [
 pub struct Hint { pub keys: str, pub does: str }
 
 /// A line without keys is a heading.
-pub const HELP: [Hint; 78] = [
+pub const HELP: [Hint; 80] = [
     Hint { keys: "", does: "Watch" }
     Hint { keys: "Space", does: "Play, or rest" }
     Hint { keys: "h  l", does: "Five seconds back, or on" }
@@ -135,6 +138,8 @@ pub const HELP: [Hint; 78] = [
     Hint { keys: "s", does: "Two that are chosen, side by side" }
     Hint { keys: "", does: "Commands" }
     Hint { keys: "gx", does: "Export, with everything to choose from" }
+    Hint { keys: ":sound", does: "Only the sound: MP3, AAC, FLAC and more" }
+    Hint { keys: ":frames 12", does: "Twelve frames as pictures. Also 5s, all" }
     Hint { keys: ":w a.mp4 <25M", does: "Export at once. Also 720p, 30fps, silent" }
     Hint { keys: ":g/silence/d", does: "Take out every silence" }
     Hint { keys: ":g/word/d", does: "Take out lines with a word. :v keeps them" }
@@ -145,7 +150,7 @@ pub const HELP: [Hint; 78] = [
 
 pub struct Verb { pub name: str, pub args: str, pub note: str }
 
-pub const VERBS: [Verb; 47] = [
+pub const VERBS: [Verb; 50] = [
     Verb { name: "w", args: "[name] [<25M] [720p] [30fps] [fast] [burn] [silent]", note: "Export" }
     Verb { name: "e", args: "file", note: "Open a film or a folder" }
     Verb { name: "vs", args: "file", note: "Compare with another film" }
@@ -157,6 +162,8 @@ pub const VERBS: [Verb; 47] = [
     Verb { name: "compact", args: "", note: "The library as a list, or as tiles" }
     Verb { name: "gif", args: "[name]", note: "Make a GIF" }
     Verb { name: "audio", args: "[name]", note: "Save only the sound" }
+    Verb { name: "sound", args: "", note: "Export only the sound, with everything to choose from" }
+    Verb { name: "frames", args: "[12 | 5s | all]", note: "Export frames as pictures" }
     Verb { name: "frame", args: "[name]", note: "Save this picture" }
     Verb { name: "copy", args: "", note: "Copy this picture" }
     Verb { name: "text", args: "", note: "Copy the words in this picture" }
@@ -188,6 +195,7 @@ pub const VERBS: [Verb; 47] = [
     Verb { name: "set", args: "name value", note: "A setting" }
     Verb { name: "map", args: "key keys", note: "Give a key something else to do" }
     Verb { name: "settings", args: "", note: "How Kuro behaves" }
+    Verb { name: "update", args: "", note: "Look for a newer Kuro, and put it in place" }
     Verb { name: "hush", args: "", note: "Calm: the bars go by themselves" }
     Verb { name: "help", args: "", note: "Every key" }
     Verb { name: "stop", args: "", note: "Stop what is being made" }
@@ -234,7 +242,7 @@ fn on_off(b: bool) -> str { if b { "on" } else { "off" } }
 
 /// Something that can be set. With a heading it begins a new part of the list.
 pub struct Setting { pub name: str, pub note: str, pub head: str = "" }
-pub const SETTINGS: [Setting; 15] = [
+pub const SETTINGS: [Setting; 16] = [
     Setting { name: "Theme", note: "Colours for everything but the film", head: "Look" }
     Setting { name: "Animations", note: "Things glide and fade" }
     Setting { name: "Glow", note: "A film’s light on what is round it" }
@@ -250,6 +258,7 @@ pub const SETTINGS: [Setting; 15] = [
     Setting { name: "Subtitles", note: "Shown when there are any", head: "Words" }
     Setting { name: "Size of subtitles", note: "" }
     Setting { name: "Command line tool", note: "Type kuro to open films from there", head: "Terminal" }
+    Setting { name: "Tell me of a newer Kuro", note: "Asks GitHub, once for each", head: "Updates" }
 ]
 
 /// How setting `i` stands: on or off, or in a word.
@@ -270,7 +279,8 @@ pub fn Session.setting(s: Session, i: u64) -> (Option<bool>, str) {
         11 => (.Some(q.looks), "")
         12 => (.Some(q.words), "")
         13 => (.None, "${(q.words_size * 100.0).round().to_u64()}%")
-        _ => (.Some(s.linked), "")
+        14 => (.Some(s.linked), "")
+        _ => (.Some(q.updates), "")
     }
 }
 
@@ -551,6 +561,7 @@ pub fn Session.turn_setting(mut s: Session, by: i64) {
         12 => { s.set.words = !s.set.words; s.cues_on = s.set.words }
         13 => s.set.words_size = clampf(s.set.words_size + 0.1 * by.to_f64(), 0.5, 2.5)
         14 => s.asks.push(.Link(!s.linked))
+        15 => s.set.updates = !s.set.updates
         _ => ()
     }
     s.rows = s.set_rows()
@@ -681,6 +692,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
         "hush" => { s.hush = !s.hush; return }
         "full" | "fill" => { s.asks.push(.Fill); return }
         "stop" => { s.asks.push(.Stop); return }
+        "update" => { s.check_update(true); return }
         "qa" | "quit" | "qa!" => { s.asks.push(.Quit); return }
         "q" | "q!" => { s.asks.push(if s.open { .Close } else { .Quit }); return }
         _ => ()
@@ -703,6 +715,8 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
         "wq" | "x" => { s.make(rest, ""); s.asks.push(.Close) }
         "gif" => s.make(rest, ".gif")
         "audio" => s.make(rest, ".m4a")
+        "sound" => if rest.is_empty() { s.ask_export_as(1) } else { s.make(rest, ".mp3") }
+        "frames" => s.frames_as(rest)
         "frame" => s.asks.push(.Frame(rest))
         "copy" => s.asks.push(.CopyFrame)
         "text" => s.asks.push(.ReadText)
@@ -787,6 +801,7 @@ fn Session.set_one(mut s: Session, rest: str) {
         "glass" => s.set.glass = on
         "looks" => s.set.looks = on
         "compact" => s.set.compact = on
+        "updates" => s.set.updates = on
         "tiles" => s.set.tiles = std.num.clamp(n.to_i64() - 1, 1, 6).to_u64()
         "welcomed" => s.welcomed = on
         "volume" => { s.volume = clampf(n / 100.0, 0.0, 1.0); s.asks.push(.Loud) }
@@ -830,8 +845,9 @@ pub fn Session.write_state(s: Session) needs { std.sys.Fs } {
     if s.store.is_empty() { return }
     let q = s.set
     let _ = (try std.sys.Fs.make_dir_all(s.store)).ok()
-    let text = "sort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset glass ${on_off(q.glass)}\nset looks ${on_off(q.looks)}\nset tiles ${q.tiles + 1}\nset compact ${on_off(q.compact)}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
+    let text = "sort ${s.shelf.order}\nset resume ${on_off(q.resume)}\nset subtitles ${on_off(q.words)}\nset size ${(q.words_size * 100.0).round().to_u64()}\nset step ${tenth(q.step)}\nset skipintro ${on_off(q.skip)}\nset loop ${on_off(q.loop_)}\nset theme ${THEMES[q.theme].id}\nset moves ${on_off(q.moves)}\nset glow ${on_off(q.glows)}\nset calm ${on_off(s.hush)}\nset glass ${on_off(q.glass)}\nset looks ${on_off(q.looks)}\nset tiles ${q.tiles + 1}\nset compact ${on_off(q.compact)}\nset updates ${on_off(q.updates)}\nset welcomed ${on_off(s.welcomed)}\nset volume ${(s.volume * 100.0).round().to_u64()}\n"
     if !s.last_path.is_empty() { text.push("last ${s.last_path}\n") }
+    if !s.told.is_empty() { text.push("told ${s.told}\n") }
     for f in s.recent { text.push("folder $f\n") }
     let _ = (try std.sys.Fs.write_atomic("${s.store}/state", text)).ok()
 }
@@ -841,6 +857,7 @@ pub fn Session.read_state(mut s: Session) needs { std.sys.Fs } {
     let text: str = std.text.from_utf8_lossy(std.sys.Fs.read("${s.store}/state") ?? [])
     for l in text.split("\n") {
         if l.starts_with("folder ") { let d = l[7..].clone(); if !d.is_empty() && !s.recent.contains(d) { s.recent.push(d) } }
+        else if l.starts_with("told ") { s.told = l[5..].trim() }
         else if l.starts_with("last ") { s.last_path = l[5..].clone() }
         else if l.starts_with("sort ") { s.shelf.order = l[5..].clone(); s.shelf.arrange() }
         else if l.starts_with("set ") { s.set_one(l[4..]) }

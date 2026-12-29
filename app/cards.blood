@@ -507,7 +507,7 @@ fn Face.little(mut f: Face, mut sh: ui.Window, i: u64, b: Box4) needs { ui.Windo
     for k in 0..3u64 { f.fill(box(c.x + 4.0 + 12.0 * k.to_f64(), c.y + 4.0, 8.0, 8.0), Fill { tint: dots[k], corner: 4.0 }) }
 }
 
-/// Everything that can be changed about Kuro, for the pointer and for the keys.
+/// Everything that can be changed about Kuro, for the pointer and for the keys. What doesn't fit is scrolled to.
 fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let th = f.th()
     let n = kuro.SETTINGS.len()
@@ -516,7 +516,7 @@ fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let head = 30.0
     let heads = 0.0f64
     for s in kuro.SETTINGS { if !s.head.is_empty() { heads += 1.0 } }
-    let high = row * n.to_f64() + head * heads
+    let high = row * n.to_f64() + head * heads + 8.0
     let view_ = std.f64.min(high, f.h - 60.0 - 64.0)
     let at = box(((f.w - w) * 0.5).round(), ((f.h - view_ - 64.0) * 0.5).round(), w, view_ + 64.0)
     f.shade()
@@ -525,24 +525,36 @@ fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let _ = f.words(sh, at.x + 22.0, at.y + 26.0, 200.0, "Settings", 15.0, BOLD, th.strong)
     let _ = f.button_icon(mut sh, box(at.x + at.w - 40.0, at.y + 12.0, 28.0, 28.0), "close", false, .Key(kuro.ESC))
     let y0 = at.y + 48.0
-    let y = y0
-    if high > view_ + 1.0 {
-        let to = 0.0f64
-        for i in 0..std.num.min(f.s.row + 1, n) { to += row + (if kuro.SETTINGS[i].head.is_empty() { 0.0 } else { head }) }
-        y -= kuro.clampf(to - view_ * 0.5, 0.0, high - view_)
+    f.set_all = std.f64.max(high - view_, 0.0)
+    if f.set_row != f.s.row {
+        // The keys bring their line into sight. The pointer goes where it likes.
+        if f.set_row == 999 { f.set_top = 0.0; f.set_to = 0.0 }
+        f.set_row = f.s.row
+        let a = 0.0f64
+        for i in 0..std.num.min(f.s.row, n) { a += row + (if kuro.SETTINGS[i].head.is_empty() { 0.0 } else { head }) }
+        let b = a + row + (if f.s.row < n && !kuro.SETTINGS[f.s.row].head.is_empty() { head } else { 0.0 })
+        if a < f.set_to { f.set_to = a } else if b + 8.0 > f.set_to + view_ { f.set_to = b + 8.0 - view_ }
+        if f.still { f.set_top = f.set_to }
     }
+    f.set_to = kuro.clampf(f.set_to, 0.0, f.set_all)
+    f.set_top = kuro.clampf(f.set_top, 0.0, f.set_all)
+    let drift = 0.0 - f.set_top
+    let y = y0 + drift
     for i in 0..n {
         let s = kuro.SETTINGS[i].clone()
         if !s.head.is_empty() {
-            if y + head * 0.62 > y0 + 6.0 && y + head * 0.62 < y0 + view_ - 4.0 { let _ = f.words(sh, at.x + 22.0, y + head * 0.62, 200.0, s.head, 11.0, MEDIUM, kuro.mix(th.panel, th.muted, 0.85)) }
+            let see = edge_see(y + head * 0.62, y0, y0 + view_, 9.0)
+            if see > 0.0 { let k = f.pieces.len(); let _ = f.words(sh, at.x + 22.0, y + head * 0.62, 200.0, s.head, 11.0, MEDIUM, kuro.mix(th.panel, th.muted, 0.85)); f.fade_from(k, see) }
             y += head
         }
         let mid = y + row * 0.5
         y += row
-        if mid < y0 + row * 0.4 || mid > y0 + view_ - row * 0.4 { continue }
+        let see = edge_see(mid, y0, y0 + view_, row * 0.5)
+        if see <= 0.0 { continue }
+        let from = f.pieces.len()
         let line = box(at.x + 10.0, mid - row * 0.5 + 1.0, w - 20.0, row - 2.0)
         let on = i == f.s.row
-        if on { f.slide_fill("set", line, Fill { tint: kuro.mix(th.panel, th.text, 0.065), corner: 9.0 }) } else if f.hover(line) { f.fill(line, Fill { tint: kuro.mix(th.panel, th.text, 0.035), corner: 9.0 }) }
+        if on { f.pieces.push(Piece { at: line, kind: .Fill(Fill { tint: kuro.mix(th.panel, th.text, 0.065), corner: 9.0 }), layer: f.layer, glide: "set", drift }) } else if f.hover(line) { f.fill(line, Fill { tint: kuro.mix(th.panel, th.text, 0.035), corner: 9.0 }) }
         f.zone(line, .Set(i))
         let (state, word) = f.s.setting(i)
         let right = at.x + w - 22.0
@@ -551,7 +563,7 @@ fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
         if state is .Some(yes) {
             let b = box(right - 32.0, mid - 9.0, 32.0, 18.0)
             f.fill(b, Fill { tint: if yes { th.accent } else { kuro.mix(th.panel, th.text, 0.18) }, corner: 9.0 })
-            f.slide_fill("knob$i", box(if yes { b.x + 16.0 } else { b.x + 2.0 }, b.y + 2.0, 14.0, 14.0), Fill { tint: if yes { ink_on(th.accent) } else { 0xffffff }, corner: 7.0, lift: 0.08 })
+            f.pieces.push(Piece { at: box(if yes { b.x + 16.0 } else { b.x + 2.0 }, b.y + 2.0, 14.0, 14.0), kind: .Fill(Fill { tint: if yes { ink_on(th.accent) } else { 0xffffff }, corner: 7.0, lift: 0.08 }), layer: f.layer, glide: "knob$i", drift })
             room -= 44.0
         } else {
             let _ = f.button_icon(mut sh, box(right - 22.0, mid - 11.0, 22.0, 22.0), "more", false, .More(i))
@@ -561,21 +573,91 @@ fn Face.settings(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
             room -= 68.0 + q
         }
         if room > 60.0 && !s.note.is_empty() { let _ = f.words(sh, at.x + 22.0 + a + 10.0, mid, room - 8.0, s.note, 11.5, SANS, th.muted) }
+        f.fade_from(from, see)
+    }
+    if f.set_all > 1.0 {
+        let k = view_ / high
+        f.fill(box(at.x + w - 5.0, y0 + f.set_top * k, 2.5, view_ * k), Fill { tint: kuro.mix(th.panel, th.text, 0.22), corner: 1.25 })
     }
 }
 
-/// Everything about the file that is to be made. The picture and the name stand over it, how heavy it will be under it.
+/// How much there is of a line through `mid` that goes out of sight at `a` or `b`: it fades on its last few points.
+fn edge_see(mid: f64, a: f64, b: f64, half: f64) -> f64 { kuro.clampf(std.f64.min(mid - a, b - mid) / half, 0.0, 1.0) }
+fn Face.fade_from(mut f: Face, from: u64, see: f64) { if see < 1.0 { for i in from..f.pieces.len() { f.pieces[i].kind = f.pieces[i].kind.faded(see) } } }
+
+/// One line of an export: what it is, how it stands, and two arrows.
+fn Face.plan_line(mut f: Face, mut sh: ui.Window, i: u64, x: f64, y: f64, w: f64, row: f64) needs { ui.WindowHost } {
+    let th = f.th()
+    let mid = y + row * 0.5
+    let right = x + w - 20.0
+    let l = box(x + 10.0, y + 1.0, w - 20.0, row - 2.0)
+    let on = i == f.s.row
+    if on { f.slide_fill("plan", l, Fill { tint: kuro.mix(th.panel, th.text, 0.065), corner: 9.0 }) } else if f.hover(l) { f.fill(l, Fill { tint: kuro.mix(th.panel, th.text, 0.035), corner: 9.0 }) }
+    f.zone(l, .Set(i))
+    let what = kuro.PLAN_ROWS[i]
+    let (word, note) = f.s.plan_says(what)
+    let _ = f.words(sh, x + 22.0, mid, 130.0, kuro.plan_name(what), 12.5, MEDIUM, if on { th.strong } else { th.text })
+    let place = what is .Place
+    let vx = x + 158.0
+    let end = right - (if place { 6.0 } else { 56.0 })
+    let q = f.words(sh, vx, mid, end - vx, word, 12.5, MEDIUM, th.accent)
+    if !note.is_empty() { let _ = f.words(sh, vx + q + 10.0, mid, end - vx - q - 12.0, note, 11.5, SANS, th.muted) }
+    if !place { let _ = f.button_icon(mut sh, box(right - 50.0, mid - 11.0, 22.0, 22.0), "back", false, .Less(i)); let _ = f.button_icon(mut sh, box(right - 24.0, mid - 11.0, 22.0, 22.0), "next", false, .More(i)) }
+}
+
+/// Every way to keep the sound, to be seen at once.
+fn Face.sound_kinds(mut f: Face, sh: ui.Window, x: f64, y: f64, w: f64) needs { ui.WindowHost } {
+    let th = f.th()
+    let gap = 8.0
+    let cw = (w - gap * 3.0) / 4.0
+    let here = kuro.PLAN_ROWS[f.s.row] is .Kind
+    for i in 0..kuro.SOUNDS.len() {
+        let b = box(x + (i % 4).to_f64() * (cw + gap), y + (i / 4).to_f64() * (50.0 + gap), cw, 50.0)
+        let on = i == f.s.plan.heard
+        f.fill(b, Fill { tint: kuro.mix(th.panel, th.text, if f.hover(b) && !on { 0.08 } else { 0.04 }), corner: 10.0 })
+        if on { f.slide_fill("kind", b, Fill { tint: kuro.mix(th.panel, th.accent, 0.17), corner: 10.0, edge: .Some(kuro.mix(th.panel, th.accent, if here { 0.85 } else { 0.35 })) }) }
+        let _ = f.words(sh, b.x + 12.0, b.y + 18.0, cw - 20.0, kuro.SOUNDS[i].name.clone(), 13.0, BOLD, if on { th.strong } else { th.text })
+        let _ = f.words(sh, b.x + 12.0, b.y + 34.5, cw - 18.0, kuro.SOUNDS[i].says.clone(), 10.5, SANS, th.muted)
+        f.zone(b, .Sort(i))
+    }
+}
+
+/// Four of the frames that will be taken, from the first to the last, and when they are.
+fn Face.some_stills(mut f: Face, sh: ui.Window, x: f64, y: f64, w: f64) needs { ui.WindowHost } {
+    let th = f.th()
+    let gap = 8.0
+    let cw = (w - gap * 3.0) / 4.0
+    let ch = (cw * 9.0 / 16.0).round()
+    let n = f.s.still_count()
+    let k = std.num.min(n, 4)
+    let start = if f.s.part is .Some((a, _)) { a } else { 0.0 }
+    for i in 0..k {
+        let at = if k == 1 { 0 } else { i * (n - 1) / (k - 1) }
+        let t = start + f.s.still_time(at, n)
+        let b = box(x + i.to_f64() * (cw + gap), y, cw, ch)
+        f.fill(b, Fill { tint: kuro.mix(th.panel, th.text, 0.07), corner: 7.0 })
+        f.moment(t, f.apart(), b, 7.0, 1.0)
+        let _ = f.words(sh, b.x + 2.0, y + ch + 12.0, cw * 0.4, kuro.numbered(at + 1, n), 10.5, MEDIUM, th.text)
+        let _ = f.words_end(sh, b.x + cw - 2.0, y + ch + 12.0, cw * 0.6, kuro.stamp(t, "."), 10.5, SANS, th.muted)
+    }
+}
+
+/// Everything about what is to be made, on three sheets: the film, only its sound, or frames of it. The picture and the
+/// name stand over it, how heavy it will be under it.
 fn Face.exporting(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let th = f.th()
     let w = std.f64.min(500.0, f.w - 40.0)
     let row = 35.0
     let head = 98.0
+    let tabs = 46.0
     let foot = 64.0
+    let sheet = f.s.plan.sheet
+    // As tall for every sheet and format, so that nothing jumps while one goes through them.
+    let room = std.f64.min(row * 9.0, f.h - head - tabs - foot - 32.0)
+    let chips = sheet == 1 && room >= row * 4.0 + 122.0
     let shown: Vec<u64> = []
-    for i in 0..kuro.PLAN_ROWS.len() { if i > 0 && f.s.plan_has(kuro.PLAN_ROWS[i]) { shown.push(i) } }
-    // As tall for every format, so that nothing jumps while one goes through them.
-    let room = std.f64.min(row * (if f.s.facts.w > 0.0 { 9.0 } else { 2.0 }), f.h - head - foot - 32.0)
-    let at = box(((f.w - w) * 0.5).round(), ((f.h - head - foot - room) * 0.5).round(), w, head + room + foot)
+    for i in 1..kuro.PLAN_ROWS.len() { if f.s.plan_has(kuro.PLAN_ROWS[i]) && !(chips && kuro.PLAN_ROWS[i] is .Kind) { shown.push(i) } }
+    let at = box(((f.w - w) * 0.5).round(), ((f.h - head - tabs - foot - room) * 0.5).round(), w, head + tabs + room + foot)
     f.shade()
     f.board(at)
     f.zone(at, .Card)
@@ -589,40 +671,98 @@ fn Face.exporting(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let _ = f.words(sh, x, at.y + 30.0, 260.0, title, 11.5, MEDIUM, th.muted)
     // The name is a line to type in.
     let line = box(x - 9.0, at.y + 43.0, right - x + 9.0, 34.0)
-    let end = ".${kuro.PLAN_KINDS[f.s.plan.kind]}"
+    let end = if sheet == 2 { "a folder" } else { f.s.plan_end() }
     let en = wide(sh, end, 14.0, SANS)
     if f.s.naming || f.s.row == 0 || f.hover(line) { f.fill(line, Fill { tint: kuro.mix(th.panel, if f.s.naming { th.ground } else { th.text }, if f.s.naming { 0.6 } else { 0.065 }), corner: 9.0, edge: if f.s.naming { .Some(kuro.mix(th.panel, th.accent, 0.6)) } else { .None } }) }
     if f.s.naming { f.typing(sh, x, line.y + 17.0, line.w - en - 26.0, 14.0, "A name") } else { let _ = f.words(sh, x, line.y + 17.0, line.w - en - 24.0, f.s.line.text.clone(), 14.0, BOLD, th.strong) }
     let _ = f.words(sh, line.x + line.w - en - 10.0, line.y + 17.0, en + 3.0, end, 14.0, SANS, th.muted)
     f.zone(line, .Set(0))
-    f.hair(at.x + 1.0, at.y + head - 1.0, w - 2.0)
-    let fit = std.num.max((room / row).to_u64(), 1)
-    let pick = 0u64
-    for k in 0..shown.len() { if shown[k] == f.s.row { pick = k } }
-    let from = keep_in(0, pick, fit, shown.len())
-    for k in from..std.num.min(from + fit, shown.len()) {
-        let i = shown[k]
-        let mid = at.y + head + (k - from).to_f64() * row + row * 0.5 + 4.0
-        let l = box(at.x + 10.0, mid - row * 0.5 + 1.0, w - 20.0, row - 2.0)
-        let on = i == f.s.row
-        if on { f.slide_fill("plan", l, Fill { tint: kuro.mix(th.panel, th.text, 0.065), corner: 9.0 }) } else if f.hover(l) { f.fill(l, Fill { tint: kuro.mix(th.panel, th.text, 0.035), corner: 9.0 }) }
-        f.zone(l, .Set(i))
-        let (word, note) = f.s.plan_says(kuro.PLAN_ROWS[i])
-        let _ = f.words(sh, at.x + 22.0, mid, 130.0, kuro.plan_name(kuro.PLAN_ROWS[i]), 12.5, MEDIUM, if on { th.strong } else { th.text })
-        let place = kuro.PLAN_ROWS[i] is .Place
-        let vx = at.x + 158.0
-        let end2 = right - (if place { 6.0 } else { 56.0 })
-        let q = f.words(sh, vx, mid, end2 - vx, word, 12.5, MEDIUM, th.accent)
-        if !note.is_empty() { let _ = f.words(sh, vx + q + 10.0, mid, end2 - vx - q - 12.0, note, 11.5, SANS, th.muted) }
-        if !place { let _ = f.button_icon(mut sh, box(right - 50.0, mid - 11.0, 22.0, 22.0), "back", false, .Less(i)); let _ = f.button_icon(mut sh, box(right - 24.0, mid - 11.0, 22.0, 22.0), "next", false, .More(i)) }
+    // The three sheets.
+    let bar = box(at.x + 20.0, at.y + head - 4.0, w - 40.0, 32.0)
+    f.fill(bar, Fill { tint: kuro.mix(th.panel, th.text, 0.055), corner: 10.0 })
+    let tw = (bar.w - 6.0) / kuro.SHEETS.len().to_f64()
+    let tab = bar.x + 3.0
+    f.slide_fill("sheet", box(tab + sheet.to_f64() * tw, bar.y + 3.0, tw, 26.0), Fill { tint: kuro.mix(th.panel, th.text, 0.15), corner: 7.5 })
+    for i in 0..kuro.SHEETS.len() {
+        let b = box(tab + i.to_f64() * tw, bar.y + 3.0, tw, 26.0)
+        let can = f.s.has_sheet(i)
+        let lit = i == sheet
+        f.words_mid(sh, b.x + tw * 0.5, b.y + 13.0, tw - 10.0, kuro.SHEETS[i].clone(), 12.5, MEDIUM, if lit { th.strong } else if !can { kuro.mix(th.panel, th.muted, 0.45) } else if f.hover(b) { th.text } else { th.muted })
+        if can { f.zone(b, .Leaf(i)) }
     }
-    let y = at.y + at.h - foot * 0.5
+    let y = at.y + head + tabs - 8.0
+    if chips {
+        f.plan_line(mut sh, shown[0], at.x, y, w, row)
+        f.sound_kinds(sh, at.x + 20.0, y + row + 6.0, w - 40.0)
+        for k in 1..shown.len() { f.plan_line(mut sh, shown[k], at.x, y + 122.0 + k.to_f64() * row, w, row) }
+    } else {
+        let fit = std.num.max((room / row).to_u64(), 1)
+        let pick = 0u64
+        for k in 0..shown.len() { if shown[k] == f.s.row { pick = k } }
+        let from = keep_in(0, pick, fit, shown.len())
+        for k in from..std.num.min(from + fit, shown.len()) { f.plan_line(mut sh, shown[k], at.x, y + (k - from).to_f64() * row, w, row) }
+        let used = shown.len().to_f64() * row
+        if sheet == 2 && room - used >= 100.0 { f.some_stills(sh, at.x + 20.0, y + used + 16.0, w - 40.0) }
+    }
+    let low = at.y + at.h - foot * 0.5
     f.hair(at.x + 1.0, at.y + at.h - foot, w - 2.0)
     let (n, secs) = f.s.plan_weight()
-    let a = f.words(sh, at.x + 22.0, y, 120.0, "${if f.s.plan.good == 0 && f.s.plan.kind < 3 { "" } else { "About " }}${kuro.weight(n)}", 12.5, MEDIUM, th.strong)
-    let _ = f.words(sh, at.x + 32.0 + a, y, 100.0, kuro.lasting(secs), 12.5, SANS, th.muted)
-    let k = f.button(sh, right, y, "Export", true, .Yes)
-    let _ = f.button(sh, k - 8.0, y, "Cancel", false, .Outside)
+    let a = f.words(sh, at.x + 22.0, low, 120.0, "${if sheet == 0 && f.s.plan.good == 0 && f.s.plan.kind < 3 { "" } else { "About " }}${kuro.weight(n)}", 12.5, MEDIUM, th.strong)
+    let _ = f.words(sh, at.x + 32.0 + a, low, 130.0, if sheet == 2 { kuro.counted_frames(f.s.still_count()) } else { kuro.lasting(secs) }, 12.5, SANS, th.muted)
+    let k = f.button(sh, right, low, "Export", true, .Yes)
+    let _ = f.button(sh, k - 8.0, low, "Cancel", false, .Outside)
+}
+
+/// A newer Kuro, told of in the corner. It is in nobody's way: what one was at goes on beside it.
+fn Face.news(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
+    let there = f.s.has_news()
+    if there { f.told = f.s.news.clone() }
+    let dt = std.f64.min((f.now - std.num.min(f.told_at, f.now)).to_f64() / 1_000_000.0, 40.0)
+    f.told_at = f.now
+    let to = if there { 1.0 } else { 0.0 }
+    if f.still || !f.s.set.moves { f.told_by = to } else if f.told_by != to { f.told_by = kuro.clampf(f.told_by + (if there { dt / 240.0 } else { 0.0 - dt / 140.0 }), 0.0, 1.0); f.more = true }
+    if f.told_by <= 0.0 { return }
+    let see = 1.0 - (1.0 - f.told_by) * (1.0 - f.told_by) * (1.0 - f.told_by)
+    let th = f.th()
+    let (icon, head, note, does): (str, str, str, str) = match f.told {
+        .Out(v) => ("save", "Kuro $v is out", "You have ${f.s.version}", if f.s.app.is_empty() { "Get it" } else { "Update" })
+        .Getting(_) => ("spark", "Getting the newest Kuro…", "", "")
+        .Ready(v) => ("check", "Kuro $v is in", "Open it again to use it", "Restart")
+        .Stuck(v, how) => ("info", match how { .Offline => "Kuro $v couldn’t be downloaded", .Shut => "Kuro may not be changed here", _ => "What came couldn’t be used" }, "Nothing was changed", "Browser")
+        .Asking => ("spark", "Looking for a newer Kuro…", "", "")
+        .Newest => ("check", "You have the newest Kuro", "", "")
+        .Lost => ("info", "GitHub couldn’t be reached", "", "")
+        .None => ("", "", "", "")
+    }
+    let out = !does.is_empty()
+    f.layer = TOPMOST
+    let tw = std.f64.max(wide(sh, head, 12.5, MEDIUM), wide(sh, note, 11.5, SANS)).ceil()
+    let bw = if out { wide(sh, does, 12.0, BOLD).ceil() + 22.0 } else { 0.0 }
+    let h = if out { 54.0 } else { 38.0 }
+    let w = if out { 40.0 + tw + 18.0 + bw + 34.0 } else { 38.0 + tw + 16.0 }
+    let low = f.h - (if f.libraried() { if f.s.set.compact && !f.s.homed { 0.0 } else { FOOT } } else { std.f64.max(f.low, FOOT * f.barred()) }) - 14.0
+    // What is said in the middle needs its room.
+    if f.heard_by > 0.0 && f.w - f.side_w < 1000.0 { low -= 54.0 }
+    let at = box((f.w - f.side_w - w - 14.0 + (1.0 - see) * 14.0).round(), low - h, w, h)
+    let from = f.pieces.len()
+    f.fill(at, Fill { tint: th.panel, corner: 13.0, edge: .Some(kuro.mix(th.panel, th.text, 0.14)), lift: 0.6 })
+    let mid = at.y + h * 0.5
+    f.icon(mut sh, icon, box(at.x + 14.0, mid - 7.5, 15.0, 15.0), if out || f.told is .Lost { th.accent } else { kuro.mix(th.panel, th.text, 0.62) })
+    if there { f.zone(at, .Card) }
+    let _ = f.words(sh, at.x + 39.0, if out { mid - 8.0 } else { mid }, tw + 4.0, head, 12.5, MEDIUM, th.strong)
+    if out {
+        let _ = f.words(sh, at.x + 39.0, mid + 9.0, tw + 4.0, note, 11.5, SANS, th.muted)
+        let b = box(at.x + 39.0 + tw + 18.0, mid - 13.0, bw, 26.0)
+        let over = f.hover(b)
+        f.fill(b, Fill { tint: if over { kuro.mix(th.accent, 0xffffff, 0.16) } else { th.accent }, corner: 8.0 })
+        let _ = f.words(sh, b.x + 11.0, mid, bw, does, 12.0, BOLD, ink_on(th.accent))
+        let c = box(b.x + bw + 5.0, mid - 12.0, 24.0, 24.0)
+        let on = f.hover(c)
+        if on { f.fill(c, Fill { tint: kuro.mix(th.panel, th.text, 0.1), corner: 7.0 }) }
+        f.icon(mut sh, "close", c.grow(-6.5), if on { th.strong } else { th.muted })
+        if there { f.zone(b, .Newer); f.zone(c, .Hush) }
+    }
+    f.fade_from(from, see)
 }
 
 /// Every key there is, with caps like those on the keyboard.

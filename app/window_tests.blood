@@ -175,3 +175,65 @@ test "the compact list: the first press chooses, the next opens" {
         sh.close()
     }
 }
+
+test "the settings are scrolled, an export has three sheets, and news stays in its corner" {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.FsSys, std.sys.SystemFs, reel.Mac, reel.Av } {
+        let sh = ui.Window.open(900.0, 460.0, "Kuro", .Dark, .Headless { scale: ui.BackingScale.Retina2x })
+        let sc = ui.Scene.open<Msg>(256, 900.0, 460.0)
+        let a = window([FILM])
+        a.f.w = 900.0
+        a.f.h = 460.0
+        a.f.s.run("settings")
+        a.f.lay(mut sh)
+        settle(mut sc, a)
+        ui.dispatch(mut sc, mut a, Msg.Start)
+        let last = kuro.SETTINGS.len() - 1
+        assert a.f.set_all > 100.0 && middle(a, .Set(last)).1 < 0.0
+        // Fingers and wheels scroll, and leave the choice where it is.
+        hear(mut sc, mut a, mut sh, ui.Input.Wheel { x: 450.0, y: 230.0, dy: 100.0, precise: true })
+        assert a.f.set_top == 100.0 && a.f.s.row == 0
+        hear(mut sc, mut a, mut sh, ui.Input.Wheel { x: 450.0, y: 230.0, dy: 1000.0, precise: true })
+        assert a.f.set_top == a.f.set_all
+        let (x, y) = middle(a, .Set(last))
+        let was = a.f.s.set.updates
+        press(mut sc, mut a, mut sh, x, y)
+        assert a.f.s.set.updates != was && a.f.set_top == a.f.set_all
+        // The keys bring their line into sight.
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "j" })
+        assert a.f.s.row == 0 && a.f.set_to == 0.0
+        hear(mut sc, mut a, mut sh, ui.Input.Commit { text: "k" })
+        assert a.f.s.row == last && a.f.set_to == a.f.set_all
+        hear(mut sc, mut a, mut sh, ui.Input.Key { key: ui.KeyIn.Escape })
+        // Three sheets.
+        a.f.h = 676.0
+        a.f.w = 1200.0
+        a.f.s.ask_export()
+        a.f.lay(mut sh)
+        assert a.f.s.plan.sheet == 0 && middle(a, .Sort(0)).0 < 0.0
+        a.press_on(.Leaf(1), 1, false, sh)
+        a.f.lay(mut sh)
+        assert a.f.s.plan.sheet == 1 && middle(a, .Sort(6)).0 > 0.0
+        a.press_on(.Sort(6), 1, false, sh)
+        assert a.f.s.plan_end() == ".flac"
+        a.press_on(.Leaf(2), 1, false, sh)
+        a.f.lay(mut sh)
+        let many = kuro.row_of(.Many)
+        assert middle(a, .Set(many)).0 > 0.0
+        a.press_on(.More(many), 1, false, sh)
+        assert a.f.s.still_count() == 15
+        a.f.s.press(kuro.key(kuro.ESC))
+        // News: in the corner, nothing is dimmed, and Esc puts it away for good.
+        a.f.s.version = "0.5.0"
+        a.f.s.playing = false
+        a.f.s.take_newest("0.5.1", false, 1)
+        a.f.lay(mut sh)
+        let (nx, ny) = middle(a, .Newer)
+        assert nx > 900.0 && ny > 500.0 && !a.f.carded()
+        a.press(kuro.key(kuro.ESC))
+        a.f.lay(mut sh)
+        assert a.f.s.told == "0.5.1" && a.f.s.mode is .Watch && middle(a, .Newer).0 < 0.0
+        a.f.s.take_newest("0.5.1", false, 1)
+        assert !a.f.s.has_news()
+        sh.close()
+    }
+}

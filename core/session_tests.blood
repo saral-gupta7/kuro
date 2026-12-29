@@ -362,7 +362,7 @@ test "an export, line by line" {
         s.facts.size = 10_000_000
         s.facts.codec = "h264"
         type_in(mut s, "gx"); assert s.mode is .Export && s.line.text == "walk copy"
-        assert PLAN_ROWS[s.row] is .Kind
+        assert PLAN_ROWS[s.row] is .Kind && s.plan.sheet == 0
         type_in(mut s, "jl"); assert s.plan.good == 2
         // Never larger than it was filmed, nor more pictures.
         type_in(mut s, "jl"); assert s.plan_wish().tall == 720
@@ -388,5 +388,111 @@ test "f fills, m is quiet, and F turns it round" {
         type_in(mut s, "m"); assert !s.muted
         type_in(mut s, "F"); assert s.edit.mirror
         type_in(mut s, ":glass<cr>"); assert s.set.glass
+    }
+}
+
+test "an export of the sound alone" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        // Without sound there is nothing on that sheet, so Tab passes it by.
+        type_in(mut s, "gx<tab>"); assert s.plan.sheet == 2
+        type_in(mut s, "<esc>:sound<cr>"); assert s.bad && s.mode is .Watch
+        s.facts.sounds = [Voice { index: 1, codec: "aac", channels: 2, rate: 48000 }]
+        type_in(mut s, ":sound<cr>"); assert s.mode is .Export && s.plan.sheet == 1 && s.line.text == "walk"
+        assert PLAN_ROWS[s.row] is .Kind && s.plan_end() == ".mp3" && !s.plan_has(.Tall) && !s.plan_has(.Many)
+        type_in(mut s, "jl"); assert s.plan_wish().kbps == 192
+        type_in(mut s, "jl"); assert s.plan_wish().hz == 44100
+        type_in(mut s, "jl"); assert s.plan_wish().ways == 1
+        let (n, secs) = s.plan_weight(); assert n == 240_000 && secs == 10.0
+        type_in(mut s, "<cr>"); assert s.mode is .Watch
+        if s.asks[s.asks.len() - 1] is .Make { wish, .. } { assert wish.to == "/films/walk.mp3" && wish.kbps == 192 } else { assert false }
+        // Opus stops at 256, and always at the same rate; what is whole has bits instead.
+        type_in(mut s, "gx"); assert s.plan.sheet == 1
+        s.choose_kind(2); s.plan.rich = 0; assert s.plan_wish().kbps == 256 && !s.plan_has(.Hertz)
+        type_in(mut s, "jh"); assert s.plan_wish().kbps == 64
+        s.choose_kind(7); assert s.plan_wish().alac && s.plan_end() == ".m4a"
+        type_in(mut s, "jl"); assert s.plan_wish().coarse
+        for i in 0..SOUNDS.len() {
+            s.choose_kind(i)
+            let w = s.plan_wish()
+            assert only_sound(kind_of(w.to))
+            let r = recipe(s.edit, ["/films/walk.mp4"], s.facts, w, "", "", -1, [false], [""], 1.0)
+            assert r.line.contains("-c:a") && !r.line.contains("-c:v")
+        }
+    }
+    if read_wish("a.mp3 320k") is .Ok(w) { assert w.kbps == 320 && w.to == "a.mp3" } else { assert false }
+    assert vorbis_good(320.0) == 9.0 && vorbis_good(192.0) == 6.0 && vorbis_good(64.0) == 0.0
+}
+
+test "frames: how many, and which" {
+    provide { std.sys.Fs.Empty } {
+        let s = some()
+        type_in(mut s, ":frames<cr>"); assert s.mode is .Export && s.plan.sheet == 2 && s.line.text == "walk frames"
+        assert s.still_count() == 12
+        // A number is typed, or gone to in steps.
+        type_in(mut s, "j37"); assert s.still_count() == 37
+        type_in(mut s, "<bs>"); assert s.still_count() == 3
+        type_in(mut s, "l"); assert s.still_count() == 4
+        type_in(mut s, "10"); assert s.still_count() == 10
+        assert (s.still_time(0, 10) - 0.5).abs() < 0.04 && (s.still_time(9, 10) - 9.5).abs() < 0.04
+        // No more than there are.
+        type_in(mut s, "h9999"); assert s.still_count() == 250
+        type_in(mut s, "kl"); assert s.still_count() == 2 && s.plan_has(.Every)
+        type_in(mut s, "j2.5"); assert s.still_count() == 4 && (s.still_time(1, 4) - 2.5).abs() < 0.04
+        type_in(mut s, "kl"); assert s.still_count() == 250 && !s.plan_has(.Every)
+        for i in 1..250u64 { assert (s.still_time(i, 250) - s.still_time(i - 1, 250) - 0.04).abs() < 0.0001 }
+        type_in(mut s, "l"); s.plan.many = 3
+        type_in(mut s, "<cr>"); assert s.mode is .Watch
+        if s.asks[s.asks.len() - 1] is .Stills { what, clips } { assert what.at.len() == 3 && what.to == "/films/walk frames" && what.stem == "walk" && clips.len() == 1 } else { assert false }
+        // At once, and what the card says stays.
+        type_in(mut s, ":frames 5<cr>"); if s.asks[s.asks.len() - 1] is .Stills { what, .. } { assert what.at.len() == 5 } else { assert false }
+        type_in(mut s, ":frames 2s<cr>"); if s.asks[s.asks.len() - 1] is .Stills { what, .. } { assert what.at.len() == 5 } else { assert false }
+        assert s.plan.many == 3
+        type_in(mut s, ":frames some<cr>"); assert s.bad
+    }
+    assert numbered(7, 250) == "007" && numbered(3, 5) == "03"
+}
+
+test "a newer Kuro is told of once, and the next one again" {
+    assert version_in("https://github.com/saral-gupta7/kuro/releases/download/v0.5.10/kuro-macos-arm64.dmg") == "0.5.10"
+    assert version_in("https://example.com/releases/download/v1;rm/x").is_empty() && version_in("").is_empty()
+    assert is_newer("0.5.10", "0.5.9") && !is_newer("0.5.0", "0.5") && !is_newer("0.4.9", "0.5.0")
+    assert how_it_went("some noise\noffline\n") is .Offline && how_it_went("") is .Bad && how_it_went("in\n") is .In
+    provide { std.sys.Fs.Empty } {
+        let s = Session { version: "0.5.0", app: "/x/Kuro.app" }
+        s.take_newest("0.5.0", false, 1); assert s.news is .None
+        s.take_newest("", false, 1); assert s.news is .None
+        s.take_newest("0.5.1", false, 1); assert s.has_news()
+        // While a film plays it waits.
+        s.playing = true; assert !s.has_news()
+        s.playing = false
+        s.hush_news(); assert s.told == "0.5.1" && !s.has_news()
+        s.take_newest("0.5.1", false, 1); assert !s.has_news()
+        s.take_newest("0.5.3", false, 1); assert s.has_news()
+        // While it still stands, a later one takes its place.
+        s.take_newest("0.5.4", false, 1); if s.news is .Out(v) { assert v == "0.5.4" } else { assert false }
+        s.hush_news()
+        s.asks.clear()
+        // Whoever asks is always told.
+        s.run("update"); assert s.asks.len() == 1 && s.asks[0] is .LookNew(true)
+        s.take_newest("0.5.4", true, 1); assert s.has_news()
+        s.run("update"); s.run("update"); assert s.asks.len() == 2 && s.asks[1] is .GetNew(_)
+        // The newest by then is what came.
+        s.take_got("0.5.5", .In); assert s.news is .Ready(_) && s.told == "0.5.5"
+        s.run("update"); assert s.again && s.asks[2] is .Quit
+        s.take_got("0.5.5", .Offline); assert s.news is .Stuck(_, _)
+        s.run("update"); assert s.asks[3] is .Browse(_) && !s.has_news()
+        s.take_newest("0.5.0", true, 1); assert s.news is .Newest && s.news_till > 0
+    }
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let t = std.test.TempDir.with_prefix("kuro")?
+        let s = Session { store: "${t.path()}/state", told: "0.6.0" }
+        s.set.updates = false
+        s.write_state()
+        let u = Session { store: s.store.clone() }
+        assert u.set.updates
+        u.read_state()
+        assert u.told == "0.6.0" && !u.set.updates
+        std.test.TempDir.close_quiet(move t)
     }
 }
