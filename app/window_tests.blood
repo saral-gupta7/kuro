@@ -237,3 +237,56 @@ test "the settings are scrolled, an export has three sheets, and news stays in i
         sh.close()
     }
 }
+
+/// Half a second goes by, a little at a time.
+priv fn later(mut a: App) needs { reel.Mac } { for _ in 0..40u64 { a.now += 16_000_000; a.rest(0.016) } }
+
+test "calm: only the film, bars at the lower edge, and keys as always" {
+    provide { std.tasks.PoolTasks, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live, std.sys.FsSys, std.sys.SystemFs, reel.Mac, reel.Av } {
+        let sh = ui.Window.open(1200.0, 676.0, "Kuro", .Dark, .Headless { scale: ui.BackingScale.Retina2x })
+        assert sh.is_open()
+        let sc = ui.Scene.open<Msg>(256, 1200.0, 676.0)
+        let a = window([FILM])
+        a.f.still = false
+        a.now = 5_000_000_000
+        a.f.s.playing = true
+        a.f.lay(mut sh)
+        settle(mut sc, a)
+        ui.dispatch(mut sc, mut a, Msg.Start)
+        // The pointer has only just moved, and all the same it is calm at once.
+        a.point(.Move, 600.0, 300.0, 0, false, sh)
+        later(mut a)
+        assert a.f.barred() == 1.0 && a.f.film_at(0).h < 676.0
+        a.take(Msg.Cmd { ch: '.', shift: false, ctrl: false }, sh)
+        later(mut a)
+        let at = a.f.film_at(0)
+        assert a.f.s.hush && a.f.barred() == 0.0 && at.x <= 0.0 && at.w >= 1200.0 && at.h >= 676.0
+        // The pointer over the film changes nothing; at the lower edge the bars come, and go when it goes.
+        a.point(.Move, 500.0, 320.0, 0, false, sh)
+        later(mut a)
+        assert a.f.barred() == 0.0
+        a.point(.Move, 500.0, 660.0, 0, false, sh)
+        later(mut a)
+        assert a.f.barred() == 1.0 && a.f.film_at(0).w >= 1200.0
+        a.point(.Move, 500.0, 320.0, 0, false, sh)
+        later(mut a)
+        later(mut a)
+        assert a.f.barred() == 0.0
+        // Every key works without them.
+        a.f.s.asks.clear()
+        for k in [" ", "l", "L", "m", "j", "s", "f", "F"] { hear(mut sc, mut a, mut sh, if k == " " { ui.Input.Key { key: ui.KeyIn.Space } } else { ui.Input.Commit { text: k.clone() } }) }
+        let (play, seek, step, loud, frame, fill, whole) = (false, false, false, false, false, false, false)
+        for q in a.f.s.asks { match q { .Play(_) => play = true, .Seek { .. } => seek = true, .Step(1) => step = true, .Loud => loud = true, .Frame(_) => frame = true, .Fill => fill = true, .Whole => whole = true, _ => () } }
+        assert play && seek && step && loud && frame && fill && whole
+        a.rest(0.016)
+        assert a.f.barred() == 0.0
+        // And from precise mode it is calm at once as well.
+        a.take(Msg.Cmd { ch: '.', shift: false, ctrl: false }, sh)
+        a.key('t')
+        assert a.f.s.mode is .Fine
+        a.take(Msg.Cmd { ch: '.', shift: false, ctrl: false }, sh)
+        later(mut a)
+        assert a.f.s.mode is .Watch && a.f.barred() == 0.0
+        sh.close()
+    }
+}

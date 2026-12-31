@@ -88,7 +88,7 @@ When a newer Kuro is out, a small note says so, once for each version. **Update*
 ## Getting started
 
 1. Kuro opens on **Home**. Choose a folder, or type a name or a path.
-2. `Space` plays and pauses, `h` and `l` go back and on, `f` makes the window small and large again.
+2. `Space` plays and pauses, `h` and `l` go back and on, `f` makes the window small and large again, and `F` gives the film the whole screen.
 3. `v` starts editing, `K` is for colour, `t` goes picture by picture, `gs` opens the dial for the speed.
 4. `gx` exports the film, only its sound, or frames of it. `Tab` goes from one to the next. It always makes a new file.
 5. `?` shows every key, and `:` everything there is to do.
@@ -120,13 +120,13 @@ These are the ones to begin with. `?` in Kuro has them all, and so does [the web
 | `<` `>` | Slower, faster |
 | `gs` `g=` | The dial for the speed; normal speed and back |
 | `gg` `G` `50%` | The beginning, the end, halfway |
-| `f` `m` | Fill the screen, mute |
+| `f` `F` `m` | Fill the screen, full screen, mute |
 | `/` | The films in this folder |
 | `g/` | Search what is said |
 | `S` `A` | Subtitles, sound tracks |
 | `s` `yit` | Save this picture, copy the words in it |
 | `gh` or `⇧⌘H` | Home |
-| `⌘.` `⌘G` | Calm, glass |
+| `⌘.` `⌘G` | Calm: only the film, and the bars when the pointer is at the lower edge. Glass |
 
 </details>
 
@@ -170,7 +170,7 @@ These are the ones to begin with. `?` in Kuro has them all, and so does [the web
 | `K` | Colour: `j` `k` choose a slider, `h` `l` move it |
 | `!` | Filters |
 | `\` | Before and after |
-| `r` `F` | Turn, mirror |
+| `r` `gm` | Turn, mirror |
 | `=` | Level the sound |
 | `gy` `gp` | Carry colours and shape to another film |
 | `qa` `q` `@a` | Record keys, stop, play them |

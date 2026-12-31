@@ -2,7 +2,7 @@
 
 > Kuro is a fast video player and editor for the Mac, worked with Vim’s keys. Play, cut, colour, change speed and export, in one 26 MB app. Free to download.
 
-Kuro 0.5.0 runs on Macs with Apple silicon and macOS 15 or later. The download is 15 MB, and the installed app 26 MB. It goes online only to ask GitHub for a newer version, which Settings can turn off.
+Kuro 0.5.1 runs on Macs with Apple silicon and macOS 15 or later. The download is 15 MB, and the installed app 26 MB. It goes online only to ask GitHub for a newer version, which Settings can turn off.
 
 - [Website](https://kuro.srlgpta.xyz/): what it does, memory measurements, questions
 - [Keys](https://kuro.srlgpta.xyz/keys): every key and command
@@ -39,12 +39,12 @@ Medians of three runs on an M2 Pro with 16 GB, December 2026, against mpv 0.42 w
 - `/`: The films in this folder
 - `c`: Tiles, or a compact list
 - `g/`: Search what is said
-- `f m`: Fill the screen, mute
+- `f F m`: Fill the screen, full screen, mute
 - `dd`: Cut this scene
 - `u ^R`: Undo, redo
 - `.`: The same again
 - `qa @a`: Record keys, play them
-- `r F`: Turn, mirror
+- `r gm`: Turn, mirror
 - `=`: Level the sound
 - `\`: Before and after
 - `:g/silence/d`: Take out every silence

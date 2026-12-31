@@ -16,8 +16,6 @@ pub const UP: u32 = 0xe104
 pub const DOWN: u32 = 0xe105
 pub const HOME: u32 = 0xe106
 pub const END: u32 = 0xe107
-pub const PAGE_UP: u32 = 0xe108
-pub const PAGE_DOWN: u32 = 0xe109
 
 pub fn key(ch: u32) -> Key { Key { ch } }
 
@@ -46,24 +44,22 @@ fn Line.right(mut l: Line) {
     }
 }
 
-fn Line.rub(mut l: Line) {
-    let end = l.at
-    l.left()
+/// Takes out what lies between the cursor and `end`.
+fn Line.drop_to(mut l: Line, end: u64) {
     let a: view str = l.text[..l.at]
     let b: view str = l.text[end..]
     let next = "$a$b"
     l.text = move next
 }
 
+fn Line.rub(mut l: Line) { let end = l.at; l.left(); l.drop_to(end) }
+
 fn Line.rub_word(mut l: Line) {
     let end = l.at
     while l.at > 0 && l.text.byte(l.at - 1) == ' ' { l.at -= 1 }
     while l.at > 0 && l.text.byte(l.at - 1) != ' ' && l.text.byte(l.at - 1) != '/' { l.at -= 1 }
     if l.at == end { l.left() }
-    let a: view str = l.text[..l.at]
-    let b: view str = l.text[end..]
-    let next = "$a$b"
-    l.text = move next
+    l.drop_to(end)
 }
 
 /// The keys every line knows. False when `k` isn't one of them.

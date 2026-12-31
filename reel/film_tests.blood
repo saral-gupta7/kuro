@@ -24,6 +24,11 @@ test "every kind of film opens" {
                     for _ in 0..30u64 { if f.sound() is .Some(s) { n2 += s.pcm.len() } }
                     assert n2 > 20000
                 }
+                // Back at its beginning it is the first picture again.
+                f.go(0.0)
+                assert f.next_picture()
+                let (first, _) = f.picture_at()
+                assert first < 0.1
                 f.shut()
             }
         }

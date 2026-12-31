@@ -44,6 +44,8 @@ pub enum Ask {
     Pick
     /// The window as large as the screen, or as it was.
     Fill
+    /// The Mac's own full screen, or back.
+    Whole
     /// A folder for the next export.
     PickPlace
     /// Folders with films in them are to be looked for.

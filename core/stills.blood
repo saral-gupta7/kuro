@@ -29,9 +29,7 @@ fn Session.take_stills(mut s: Session, want: str) needs { std.sys.Fs } {
     // A folder has no ending, so a dot in its name says nothing.
     let to = want.clone()
     for k in 2..9999u64 { if !(std.sys.Fs.exists(to) ?? false) { break }; to = "$want $k" }
-    let base = std.path.file_name(s.facts.path) ?? "film"
-    let k = kind_of(base)
-    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+    let stem = s.stem()
     let clips = s.as_cut().clips
     s.asks.push(.Stills { what: Stills { to, stem, jpg: s.plan.jpg, tall: TALLS[s.plan.high], at: move at }, clips: move clips })
 }

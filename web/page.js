@@ -36,6 +36,8 @@ const demos = {}
     if (moves) box.animate([{ transformOrigin: '0 0', transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,.8,.24,1)' })
     if (on) { box.focus({ preventScroll: true }); say(box, 'f again to go back') }
   }
+  // The browser's own full screen, which not every browser has.
+  const whole = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (box.requestFullscreen) box.requestFullscreen().catch(() => {}); else fill() }
   const beat = () => { if (!film.paused) { draw(); requestAnimationFrame(beat) } }
   film.onplay = film.onpause = () => { box.classList.toggle('playing', !film.paused); beat() }
   film.onseeked = film.onloadedmetadata = draw
@@ -43,7 +45,7 @@ const demos = {}
     keys: {
       ' ': () => { rested = !film.paused; if (rested) film.pause(); else film.play().catch(() => {}) },
       h: () => { go(film.currentTime - 5); say(box, '5 seconds back') }, l: () => { go(film.currentTime + 5); say(box, '5 seconds on') },
-      '<': () => pace(-1), '>': () => pace(1), F: () => { film.classList.toggle('turned'); say(box, 'Mirrored') }, f: fill,
+      '<': () => pace(-1), '>': () => pace(1), f: fill, F: whole,
     },
     seen: on => { if (!on) film.pause(); else if (moves && !rested) begin(() => { if (inView.get('player') && !rested) film.play().catch(() => {}) }) },
   }

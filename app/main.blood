@@ -1,7 +1,7 @@
 /// Opens the window, listens, and keeps it true.
 namespace kuroapp
 
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.5.1"
 
 @derive(Copy, Eq)
 pub enum Poke { Down, Move, Up }
@@ -46,6 +46,13 @@ pub struct App {
     mac: reel.Frame = reel.Frame {}
     ground: Vec<reel.Ground> = []
     stirred: u64 = 0
+    /// When the pointer was last where the bars wait for it, while all is calm.
+    edged: u64 = 0
+    calm: bool = false
+    /// The Mac's full screen is due, or the end of it.
+    whole: bool = false
+    /// When the player was last told that somebody is there.
+    woke: u64 = 0
     /// The pointer was put away.
     hid: bool = false
     now: u64 = 0
@@ -347,30 +354,32 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
     if kuro.theme_at(theme) is .Some(t) { s.set.theme = t }
     s.linked = kuro.link_at(link_path(), tool_path()) is .Ours
     let mode: ui.SurfaceMode = if quiet { .Headless { scale: ui.BackingScale.Retina2x } } else { .Standard { min_w_pt: 480.0, min_h_pt: 270.0, tabbed: false, unified_toolbar: true, start_hidden: hidden } }
-    let sh = ui.Window.open(w.to_f32(), h.to_f32(), "Kuro", if kuro.THEMES[s.set.theme].light { .Light } else { .Dark }, mode)
-    if !sh.is_open() { std.sys.Stdio.eprintln("Kuro couldn’t open a window"); return 2 }
-    letters(mut sh)
+    let light = kuro.THEMES[s.set.theme].light
     let dir = std.path.join(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp", "kuro-${std.perf.now_ns()}")
     let _ = (try std.sys.Fs.make_dir_all(dir)).ok()
     let tool = helper()
     let c = Wires { eyes: std.sync.Channel.new(0), hands: std.sync.Channel.new(0), seen: std.sync.Channel.new(0), done: std.sync.Channel.new(0), one: std.sync.Channel.new(0), two: std.sync.Channel.new(0), now_one: Shared.new_mutex(reel.Now {}), now_two: Shared.new_mutex(reel.Now {}) }
-    let ground: Vec<reel.Ground> = []
-    if !quiet { if reel.Ground.lay(2) is .Some(g) { ground.push(move g) } }
-    let s1 = if ground.len() > 0 { ground[0].screens[0] } else { reel.new_screen() }
-    let s2 = if ground.len() > 0 { ground[0].screens[1] } else { reel.new_screen() }
     let ok = true
-    let a = App { f: Face { s: move s, w, h, still: quiet, x: px, y: py, hello: greeting() }, quiet, ground: move ground, dir: dir.clone() }
+    let a = App { f: Face { s: move s, w, h, still: quiet, x: px, y: py, hello: greeting() }, quiet, dir: dir.clone() }
     a.seats.push(Seat {})
     a.seats.push(Seat {})
     scope {
+        let p1 = fork { reel.play(c.one, c.now_one, true) }
+        let p2 = fork { reel.play(c.two, c.now_two, false) }
         let e1 = fork { watch(c.eyes, c.seen) }
         let e2 = fork { watch(c.eyes, c.seen) }
         let h1 = fork { work(tool, dir, c.hands, c.done) }
         let h2 = fork { work(tool, dir, c.hands, c.done) }
-        let p1 = fork { reel.play(s1, c.one, c.now_one) }
-        let p2 = fork { reel.play(s2, c.two, c.now_two) }
+        // A window takes a while to come up. The film is opened meanwhile.
         let asked: Vec<str> = if files.len() > 0 { kuro.full_paths(files, std.sys.cwd() ?? "/") } else if quiet { [] } else { kuro.take_note(home, std.sys.Clock.wall().ns.to_u64()) }
         if asked.len() > 0 { a.open_films(asked) } else { a.f.s.go_home() }
+        a.post(c)
+        let sh = ui.Window.open(w.to_f32(), h.to_f32(), "Kuro", if light { .Light } else { .Dark }, mode)
+        if !sh.is_open() { std.sys.Stdio.eprintln("Kuro couldn’t open a window"); reel.leave(2) }
+        letters(mut sh)
+        if !quiet { if reel.Ground.lay(2) is .Some(g) { a.ground.push(move g) } }
+        let _ = std.sync.Channel.send(c.one, .On(if a.ground.len() > 0 { a.ground[0].screens[0] } else { reel.new_screen() }))
+        let _ = std.sync.Channel.send(c.two, .On(if a.ground.len() > 0 { a.ground[0].screens[1] } else { reel.new_screen() }))
         // The first time, unless Kuro was asked for something.
         if files.len() == 0 && asked.len() == 0 && !quiet && keys.is_empty() && !a.f.s.welcomed { a.f.s.mode = .Welcome }
         a.answer(mut sh)
@@ -395,7 +404,9 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
         while !quiet && !a.players_left(c) {
             if std.perf.now_ns() > until {
                 if a.f.s.again { again(a.f.s) }
-                 let _ = (try std.sys.Fs.remove_tree(dir)).ok(); reel.leave() }
+                let _ = (try std.sys.Fs.remove_tree(dir)).ok()
+                reel.leave(0)
+            }
             std.sys.Clock.sleep(std.time.millis(5))
         }
         std.tasks.Task.join_ok(move e1)
@@ -404,6 +415,7 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
         std.tasks.Task.join_ok(move h2)
         std.tasks.Task.join_ok(move p1)
         std.tasks.Task.join_ok(move p2)
+        sh.close()
     }
     let Wires { eyes, hands, seen, done, one, two, now_one, now_two } = move c
     std.sync.Channel.release(move eyes)
@@ -415,7 +427,6 @@ fn start() -> u8 needs { std.sys.Host, std.sys.FsSys, std.tasks.Tasks, reel.Av, 
     Shared.release_mutex(move now_one)
     Shared.release_mutex(move now_two)
     let _ = (try std.sys.Fs.remove_tree(dir)).ok()
-    sh.close()
     if a.f.s.again { again(a.f.s) }
     if ok { 0 } else { 1 }
 }
@@ -546,9 +557,7 @@ fn App.make(mut a: App, w: kuro.Wish, clips: Vec<kuro.Clip>) needs { std.sys.Fs 
 /// `:argdo w .mp4 720p`: the same for every film that is chosen.
 fn App.batch(mut a: App, paths: Vec<str>, does: str) needs { std.sys.Fs } {
     let t = does.trim()
-    let gap = t.find(" ") ?? t.len()
-    let verb = t[..gap].clone()
-    let rest = if gap < t.len() { t[gap + 1..].trim() } else { "" }
+    let (verb, rest) = kuro.worded(t)
     if !(verb == "w" || verb == "gif" || verb == "audio") { a.f.s.warn("w, gif and audio can be done to many films"); return }
     let .Ok(w) = kuro.read_wish(rest) else { if kuro.read_wish(rest) is .Err(e) { a.f.s.warn(e) }; return }
     if !w.to.is_empty() && !w.to.starts_with(".") { a.f.s.warn("Give only an ending, such as .mp4: every film keeps its name"); return }
@@ -587,6 +596,7 @@ fn App.answer_one(mut a: App, q: kuro.Ask, mut sh: ui.Window) needs { std.sys.Ho
     match q {
         .Open(p) => a.open_films(p)
         .Play(on) => { if a.f.s.open { a.tell_both(if on { .Play } else { .Pause }); a.f.s.playing = on } }
+        .Whole => a.whole = true
         .Seek { at, exact } => a.tell_both(.Seek { at, exact })
         .Step(n) => a.tell_both(.Step(n))
         .Recut(t) => { let e = a.f.s.edit.clone(); a.tell(0, .Cut { pieces: pieces_of(e.clips), at: t }) }
@@ -639,7 +649,7 @@ fn App.answer_one(mut a: App, q: kuro.Ask, mut sh: ui.Window) needs { std.sys.Ho
             a.down = false
             if got is .Some(files) { if files.len() > 0 { a.open_films(files) } }
         }
-        .Fill => { a.widen = 0; a.mac.fill() }
+        .Fill => { a.widen = 0; if a.mac.is_whole() { a.mac.make_whole() } else { a.mac.fill() } }
         .PickPlace => {
             if a.quiet { return }
             let got: Option<Vec<str>> = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some("Where it goes"), prompt: .Some("Here"), can_choose_directories: true, allows_multiple: false })? } catch { _ => .None }
@@ -648,7 +658,8 @@ fn App.answer_one(mut a: App, q: kuro.Ask, mut sh: ui.Window) needs { std.sys.Ho
             if got is .Some(files) { if files.len() > 0 { a.f.s.out_dir = if (try std.sys.Fs.list(files[0])).ok() is .Some(_) { files[0].clone() } else { std.path.parent(files[0]) ?? "/" }; a.f.s.rev += 1 } }
         }
         .Look => { for p in kuro.PLACES { let d = "${a.f.s.home}/$p"; if std.sys.Fs.exists(d) ?? false { a.scans.push(d) } }; a.f.scanning = a.scans.len() > 0 }
-        .Stop => for b in a.busy { if !b.name.is_empty() { stop_job(a.dir, b.id) } }
+        // With nothing being made, Esc leaves the full screen.
+        .Stop => { let any = false; for b in a.busy { if !b.name.is_empty() { any = true; stop_job(a.dir, b.id) } }; if !any && a.mac.is_whole() { a.mac.make_whole() } }
         .Link(on) => a.link(on)
         .Close => { a.leave_film(); a.f.s.closed(); a.f.s.write_state(); if a.f.s.shelf.dir.is_empty() { a.f.s.go_home() } }
         .Quit => {
@@ -907,10 +918,13 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
     let title = ""
     let focused = false
     let idle = false
+    // How often in a row there was nothing to draw. The scene may say for ever that something moves when nothing does.
+    let nothing: u64 = 0
     let said = ""
     let said_at: u64 = 0
     let looked: u64 = 0
     let settled = false
+    let was_seen = false
     let sure = false
     let drawn_at: u64 = 0
     let kept_at = std.perf.now_ns()
@@ -922,7 +936,7 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
     // Before the first event, which may be the film that Kuro was started with.
     a.mac.meet()
     while !a.quit {
-        let wait: u64 = if a.easing || a.f.s.rev != drawn || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() { 12 } else if a.looks > 0 { 8 } else if a.f.s.playing { if a.f.base() is .Fine && a.f.rowed() { 10 } else if a.f.s.cues.len() > 0 { 40 } else if a.f.rowed() { std.num.clamp((1000.0 / a.line_pace()).to_u64(), 40, 100) } else { 100 } } else if !a.seats_done() { 8 } else if a.busy.len() > 0 { 80 } else { 200 }
+        let wait: u64 = if a.easing || a.f.s.rev != drawn || sc.wants_frame() && !idle { 0 } else if sc.wants_frame() && nothing < 30 { 12 } else if a.looks > 0 { 8 } else if a.f.s.playing { if a.f.base() is .Fine && a.f.rowed() { 10 } else if a.f.s.cues.len() > 0 { 40 } else if a.f.rowed() { std.num.clamp((1000.0 / a.line_pace()).to_u64(), 40, 100) } else { 100 } } else if !a.seats_done() { 8 } else if a.busy.len() > 0 { 80 } else { 200 }
         a.post(c)
         for i in 0..64u64 { ev[i] = none }
         let open = {
@@ -934,10 +948,15 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
         a.f.now = a.now
         if secs > 0.0 && (a.now - began).to_f64() > secs * 1e9 { break }
         a.mac.meet()
+        // What is drawn while nobody can see it may get lost, so it is drawn again when the window comes back.
+        let seen = a.mac.is_seen()
+        if seen && !was_seen { a.f.s.rev += 1 }
+        was_seen = seen
+        if a.whole { a.whole = false; a.widen = 0; a.mac.make_whole() }
         let by = a.mac.pinched()
         if by != 1.0 && !a.f.libraried() { if a.f.s.mode is .Fine { a.f.s.zoom_fine(1.0 / by) } else { a.f.s.zoom_by(by) }; a.stirred = a.now }
         let vp = sc.vp()
-        if vp.w.to_f64() != a.f.w || vp.h.to_f64() != a.f.h { a.f.w = vp.w.to_f64(); a.f.h = vp.h.to_f64(); a.f.s.rev += 1 }
+        if vp.w.to_f64() != a.f.w || vp.h.to_f64() != a.f.h { a.f.w = vp.w.to_f64(); a.f.h = vp.h.to_f64(); a.f.s.rev += 1; let _ = a.ground[0].lay_sheet(true, a.f.w, a.f.h) }
         if a.inbox.len() > 0 {
             let mail = std.mem.take(mut a.inbox)
             // Of many moves in a row only the last one counts.
@@ -981,6 +1000,7 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
             if !anew { sure = false; drawn_at = a.now }
             a.f.lay(mut sh)
             drawn = mark
+            if a.f.pieces.len() > 0 { let _ = a.ground[0].lay_sheet(true, a.f.w, a.f.h) }
             a.f.s.rev = mark
             // Something is still on its way.
             if a.f.more { a.f.s.rev += 1 }
@@ -991,7 +1011,8 @@ fn App.live(mut a: App, mut sh: ui.Window, mut sc: ui.Scene<Msg>, c: Wires, secs
         a.send_looks()
         let kind = sc.step_host(a, mut sh)
         idle = kind is .Idle
-        if !idle { let _ = sh.present(mut sc, kind, sc.wants_frame()) }
+        nothing = if idle { nothing + 1 } else { 0 }
+        if !idle { let _ = sh.present(mut sc, kind, sc.wants_frame()) } else if a.f.pieces.len() == 0 && !a.easing && a.now > drawn_at + 600_000_000 { let _ = a.ground[0].lay_sheet(false, a.f.w, a.f.h) }
         let to: ui.PointerCursor = if a.f.under() is .Some(h) { match h { .Card | .Outside | .No => .Default, .Strip | .Fine | .Dial => .ResizeEW, _ => .Pointer } } else if a.f.s.wipe is .Some(_) && a.f.s.open && !a.f.libraried() { .ResizeEW } else { .Default }
         if to != a.pointer { a.pointer = to; let _ = sh.set_cursor(to) }
         if !focused { ui.dispatch(mut sc, mut a, Msg.Start); focused = true }
@@ -1051,15 +1072,20 @@ fn App.listen(mut a: App) needs { std.sys.Fs } {
 /// The controls go when a film plays and nothing is touched.
 fn App.rest(mut a: App, dt: f64) needs { reel.Mac } {
     let on_row = if a.f.under() is .Some(h) { !(h is .Outside) } else { false }
-    // Only when all is calm do the bars go. The pointer does while a film plays.
+    // The pointer goes while a film plays, or while all is calm.
     let near = a.now < a.stirred + 2_200_000_000 || a.down || on_row && a.now < a.stirred + 8_000_000_000 || !(a.f.s.mode is .Watch) || a.f.s.info
-    let awake = near || !a.f.s.hush
+    if a.f.s.hush != a.calm { a.calm = a.f.s.hush; if a.calm { a.stirred = 0; a.edged = 0; near = false } }
+    // While all is calm the bars wait at the lower edge, and at the upper one, until the pointer comes there.
+    if a.f.y >= 0.0 && (a.f.y > a.f.h - FOOT - 30.0 || a.f.y < HEAD) && a.now < a.stirred + 5_000_000_000 || a.down && a.f.held is .Some(_) { a.edged = a.now }
+    let awake = !a.f.s.hush || a.edged != 0 && a.now < a.edged + 500_000_000 || !(a.f.s.mode is .Watch) || a.f.s.info
+    // The Mac lets go of the loudspeakers while a film rests. Whoever comes back to it soon wants to hear it.
+    if near && a.f.s.open && !a.f.s.playing && a.now > a.woke + 15_000_000_000 { a.woke = a.now; a.tell(0, .Wake) }
     if near { a.hid = false } else if !a.hid && (a.f.s.playing || a.f.s.hush) { a.hid = true; reel.hide_pointer() }
     a.f.lead = if a.mac.is_whole() { 14.0 } else { 84.0 }
     if awake != a.f.awake { a.f.awake = awake; a.f.s.rev += 1 }
     let to: f64 = if awake { 1.0 } else { 0.0 }
     if a.f.glow != to {
-        let step = dt / (if awake { 0.12 } else { 0.35 })
+        let step = dt / (if awake { 0.12 } else { 0.16 })
         a.f.glow = if !a.f.s.set.moves { to } else if awake { std.f64.min(a.f.glow + step, 1.0) } else { std.f64.max(a.f.glow - step, 0.0) }
         a.f.s.rev += 1
     }
@@ -1244,7 +1270,7 @@ fn App.take(mut a: App, m: Msg, sh: ui.Window) needs { std.sys.Fs, ui.WindowHost
                 }
             }
         }
-        .Cmd { ch, shift, ctrl } => { a.stirred = a.now; if !ctrl { a.chord(ch, shift, sh) }; a.f.s.rev += 1 }
+        .Cmd { ch, shift, ctrl } => { a.stir(); if !ctrl { a.chord(ch, shift, sh) }; a.f.s.rev += 1 }
         .Away => { a.f.x = -1.0; a.f.y = -1.0; if !a.down { a.stirred = 0 }; a.f.s.rev += 1 }
         .Wheel { dx, dy, x, y, zoom, fine } => a.wheel(dx, dy, zoom, fine)
         .Point { how, x, y, clicks, add } => a.point(how, x, y, clicks, add, sh)
@@ -1336,7 +1362,7 @@ fn App.point(mut a: App, how: Poke, x: f64, y: f64, clicks: u32, add: bool, sh: 
     a.f.y = y
     let hit = a.f.under()
     // Tiles, rows and buttons light up under it, so whatever it goes over is drawn again.
-    if hit != was || hit is .Some(.Line) || a.f.held is .Some(_) || !a.f.awake { a.f.s.rev += 1 }
+    if hit != was || hit is .Some(.Line) || a.f.held is .Some(_) { a.f.s.rev += 1 }
     if how is .Down {
         a.down = true
         a.f.held = hit
@@ -1346,10 +1372,10 @@ fn App.point(mut a: App, how: Poke, x: f64, y: f64, clicks: u32, add: bool, sh: 
     }
     if how is .Move {
         if !a.down { return }
-        a.pull(false, sh)
+        a.pull(false)
         return
     }
-    if a.down { a.pull(true, sh) }
+    if a.down { a.pull(true) }
     a.down = false
     a.f.held = .None
     a.grip = .None
@@ -1370,7 +1396,7 @@ fn App.press_film(mut a: App, clicks: u32) needs { std.sys.Fs } {
 fn App.press_on(mut a: App, h: Hit, clicks: u32, add: bool, sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
     match h {
         .Play => a.f.s.asks.push(.Play(!a.f.s.playing))
-        .Line | .Loud | .Dial => a.pull(false, sh)
+        .Line | .Loud | .Dial => a.pull(false)
         .Go(i) => match i {
             0 => { a.f.s.info = false; if !a.f.libraried() { a.f.s.mode = .Watch; a.key('-') } }
             1 => { a.f.s.info = false; a.f.s.ask_rack(.Films) }
@@ -1381,7 +1407,7 @@ fn App.press_on(mut a: App, h: Hit, clicks: u32, add: bool, sh: ui.Window) needs
         .Key(c) => a.key(c)
         .Pace => if a.f.s.mode is .Speed { a.key(kuro.ESC) } else { a.f.s.info = false; a.f.s.open_dial() }
         .Stride(i) => a.f.s.set_stride(i)
-        .Slide(i) => { a.f.s.slider = i; a.f.s.rev += 1; if clicks == 2 { a.key('0') } else { a.pull(false, sh) } }
+        .Slide(i) => { a.f.s.slider = i; a.f.s.rev += 1; if clicks == 2 { a.key('0') } else { a.pull(false) } }
         .Look(i) => a.f.s.run("filter ${kuro.LOOKS[i].name}")
         .Row(i) => { a.f.s.rest_on(i); a.key(kuro.ENTER) }
         .Set(i) | .More(i) => a.turn(i, 1)
@@ -1429,7 +1455,7 @@ fn App.press_on(mut a: App, h: Hit, clicks: u32, add: bool, sh: ui.Window) needs
 fn App.turn(mut a: App, i: u64, by: i64) { if a.f.s.mode is .Export { a.f.s.naming = false; a.f.s.row = i; a.f.s.turn_plan(by) } else { a.f.s.row = i; a.f.s.turn_setting(by) } }
 
 /// The pointer moves while it is down, or `last` lets go.
-fn App.pull(mut a: App, last: bool, sh: ui.Window) needs { std.sys.Fs, ui.WindowHost } {
+fn App.pull(mut a: App, last: bool) {
     let at = a.f.film_at(0)
     match a.grip {
         .Wipe => { a.f.s.wipe = .Some(kuro.clampf((a.f.x - at.x) / at.w, 0.0, 1.0)); a.f.s.asks.push(.Wear); a.f.s.rev += 1; return }

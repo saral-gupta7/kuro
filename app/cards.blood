@@ -1049,8 +1049,7 @@ fn Face.sheet_foot(mut f: Face, mut sh: ui.Window, n: u64) needs { ui.WindowHost
     let on = f.bar_tint()
     let y = f.h - FOOT
     let mid = y + FOOT * 0.5
-    f.fill(box(0.0, y, f.w, FOOT), f.bar())
-    f.fill(box(0.0, y, f.w, 1.0), Fill { tint: kuro.mix(on, th.text, 0.09) })
+    f.foot_bar()
     let most: u64 = 6
     let line = 84.0
     let a = box(f.w - 10.0 - 28.0 * 2.0 - line - 12.0, mid - 13.0, 28.0, 26.0)
@@ -1114,7 +1113,7 @@ fn Face.emblem(mut f: Face, mut sh: ui.Window, at: Box4) needs { ui.WindowHost }
     let w = (at.w * f.scale).round().to_u64()
     let t = f.s.set.theme
     let i = f.kept(mut sh, 8_000_000 + w, t + 1) { => kuro.emblem(w, kuro.THEMES[t].accent) }
-    f.pieces.push(Piece { at, kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: 1.0, w: 0.0, h: 0.0 }, layer: f.layer })
+    f.put_pic(at, i)
 }
 
 /// Home, under the folders: the painting, a greeting, and the film that was watched last.

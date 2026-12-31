@@ -27,6 +27,11 @@ get "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-$og.tar.gz" "libogg-$og
 get "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-$vo.tar.xz" "libvorbis-$vo.tar.xz" "$vo_sum"
 [ -d "$work/ffmpeg-$ff" ] || tar -xf "$src/ffmpeg-$ff.tar.xz" -C "$work"
 [ -d "$work/dav1d-$da" ] || tar -xf "$src/dav1d-$da.tar.bz2" -C "$work"
+# FFmpeg keeps tables for every picture, large ones, and fills them with zeros even when the Mac's chip decodes and
+# nobody reads them. From calloc they are just as empty, but take no memory until somebody writes to them.
+ref="$work/ffmpeg-$ff/libavutil/refstruct.c"
+perl -0pi -e 's/    buf = av_malloc\(size \+ REFCOUNT_OFFSET\);\n/    int big = size >= 65536 && !(flags & AV_REFSTRUCT_FLAG_NO_ZEROING);\n    buf = big ? calloc(1, size + REFCOUNT_OFFSET) : av_malloc(size + REFCOUNT_OFFSET);\n/; s/    if \(!\(flags & AV_REFSTRUCT_FLAG_NO_ZEROING\)\)\n        memset/    if (!big && !(flags & AV_REFSTRUCT_FLAG_NO_ZEROING))\n        memset/' "$ref"
+grep -q 'big ? calloc' "$ref"
 
 if [ ! -f "$out/lib/libdav1d.a" ]; then
   meson="$(command -v meson || true)"

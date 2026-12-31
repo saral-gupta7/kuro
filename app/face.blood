@@ -4,7 +4,6 @@
 namespace kuroapp
 
 /// How far things stay from the edge, and how tall the two bars are.
-pub const EDGE: f64 = 10.0
 pub const HEAD: f64 = 40.0
 pub const FOOT: f64 = 48.0
 /// How wide the panel at the right is, and how tall the decks over the bar at the foot are.
@@ -396,8 +395,11 @@ fn Face.kept(mut f: Face, mut sh: ui.Window, slot: u64, stamp: u64, make: () -> 
 fn Face.icon(mut f: Face, mut sh: ui.Window, name: str, at: Box4, tint: u32) needs { ui.WindowHost } {
     let w = (at.w * f.scale).round().to_u64()
     let i = f.kept(mut sh, std.hash.xxh64("$name $tint $w", 77), 0) { => kuro.icon(name, w, tint) }
-    f.pieces.push(Piece { at, kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: 1.0, w: 0.0, h: 0.0 }, layer: f.layer })
+    f.put_pic(at, i)
 }
+
+/// Small picture `i`, as it is.
+fn Face.put_pic(mut f: Face, at: Box4, i: u64) { f.pieces.push(Piece { at, kind: .Pic { id: f.tex[i].id, corner: 0.0, alpha: 1.0, w: 0.0, h: 0.0 }, layer: f.layer }) }
 
 // ---------------------------------------------------------------- where the film is
 
@@ -612,9 +614,7 @@ fn Face.no_pictures(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
 
 fn Face.offer_skip(mut f: Face, sh: ui.Window) needs { ui.WindowHost } {
     if !(f.s.intro() is .Some(_)) || !f.s.playing || !(f.s.mode is .Watch) { return }
-    let n = wide(sh, "Skip intro", 12.5, BOLD) + 30.0
     let _ = f.button(sh, f.w - 18.0, f.h - FOOT - 34.0, "Skip intro", true, .Skip)
-    let _ = n
 }
 
 /// Subtitles: at the foot of the picture, over the bar when that is there.
@@ -794,13 +794,17 @@ fn Face.tools(f: Face) -> Vec<Tool> { match f.base() { .Edit => CUTTING[..].to_v
 pub fn Face.tool(f: Face, i: u64) -> str { let all = f.tools(); if i < all.len() { all[i].does.clone() } else { "" } }
 
 /// The bar at the foot: playing, where the film is, how fast, and the tools.
+fn Face.foot_bar(mut f: Face) {
+    f.fill(box(0.0, f.h - FOOT, f.w, FOOT), f.bar())
+    f.fill(box(0.0, f.h - FOOT, f.w, 1.0), Fill { tint: kuro.mix(f.bar_tint(), f.th().text, 0.09) })
+}
+
 fn Face.foot(mut f: Face, mut sh: ui.Window) needs { ui.WindowHost } {
     let th = f.th()
     let on = f.bar_tint()
     let y = f.h - FOOT
     let mid = y + FOOT * 0.5
-    f.fill(box(0.0, y, f.w, FOOT), f.bar())
-    f.fill(box(0.0, y, f.w, 1.0), Fill { tint: kuro.mix(on, th.text, 0.09) })
+    f.foot_bar()
     f.zone(box(0.0, y, f.w, FOOT), .Card)
     let up = y - 32.0
     let x = 12.0

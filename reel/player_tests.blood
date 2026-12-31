@@ -14,15 +14,26 @@ fn settled(now: Shared<Mutex<Now>>, want: u64) -> Now needs { std.sys.Clock } {
     look(now)
 }
 
+/// Waits until the clock goes: earphones without a wire are waited for first.
+fn rolling(now: Shared<Mutex<Now>>, want: u64) -> Now needs { std.sys.Clock } {
+    let a = settled(now, want)
+    for _ in 0..1000u64 {
+        let n = look(now)
+        if n.at > a.at || n.ended || n.failed { return n }
+        nap(5)
+    }
+    look(now)
+}
+
 fn say(orders: std.sync.Channel<Order>, move o: Order) { let _ = std.sync.Channel.send(orders, move o) }
 
 @inline
 fn with_player(f: (std.sync.Channel<Order>, Shared<Mutex<Now>>) -> () from { f }) needs { std.tasks.Tasks, Av, Mac } {
     let orders: std.sync.Channel<Order> = std.sync.Channel.new(0)
     let now = Shared.new_mutex(Now {})
-    let s = new_screen()
+    say(orders, .On(new_screen()))
     scope {
-        let t = fork { play(s, orders, now) }
+        let t = fork { play(orders, now, true) }
         f(orders, now)
         say(orders, .Quit)
         std.tasks.Task.join_ok(move t)
@@ -37,8 +48,7 @@ test "a film plays at its own pace, and stops at its end" {
     provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
         with_player() { o, now =>
             say(o, load("h264.mp4", 0.0, 6.0, true))
-            let _ = settled(now, 1)
-            nap(300)
+            let _ = rolling(now, 1)
             let a = look(now)
             nap(1000)
             let b = look(now)
@@ -55,7 +65,8 @@ test "a film plays at its own pace, and stops at its end" {
             assert !e.playing && (look(now).at - e.at).abs() < 0.02
             say(o, .Seek { at: 5.5, exact: true })
             say(o, .Play)
-            nap(900)
+            let _ = rolling(now, 5)
+            nap(700)
             let z = look(now)
             assert z.ended && !z.playing && z.at == 6.0 && z.late == 0
         }
@@ -81,12 +92,97 @@ test "going to a picture, and one picture on or back" {
     }
 }
 
+/// Which picture of steps.mp4 is seen, by how light it is.
+fn number_of(n: Now) -> i64 { ((n.light[24].to_f64() / 1.164 - 14.0) / 2.0).round().to_i64() }
+
+test "a key that is held goes picture by picture, and each one is seen" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            say(o, load("steps.mp4", 0.0, 4.0, false))
+            say(o, .Glow(true))
+            say(o, .Seek { at: 80.5 / 24.0, exact: true })
+            let n = settled(now, 3)
+            assert (n.at - 80.0 / 24.0).abs() < 0.001 && number_of(n) == 80
+            let done: u64 = 3
+            // As fast as a key repeats, and then all at once.
+            for i in 0..60u64 { say(o, .Step(-1)); nap(30) }
+            done += 60
+            n = settled(now, done)
+            assert (n.at - 20.0 / 24.0).abs() < 0.001 && number_of(n) == 20 && n.shown > 45
+            for i in 0..50u64 { say(o, .Step(1)) }
+            done += 50
+            n = settled(now, done)
+            assert (n.at - 70.0 / 24.0).abs() < 0.001 && number_of(n) == 70
+            for i in 0..7u64 { say(o, .Step(-1)) }
+            say(o, .Step(3))
+            done += 8
+            n = settled(now, done)
+            assert (n.at - 66.0 / 24.0).abs() < 0.001 && number_of(n) == 66
+            // Before the first there is none, and none after the last.
+            for i in 0..80u64 { say(o, .Step(-1)) }
+            done += 80
+            n = settled(now, done)
+            assert n.at == 0.0 && number_of(n) == 0
+            for i in 0..99u64 { say(o, .Step(1)) }
+            done += 99
+            n = settled(now, done)
+            assert (n.at - 95.0 / 24.0).abs() < 0.001 && number_of(n) == 95
+        }
+    }
+}
+
+test "places that are asked for one after another are seen on the way" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            say(o, load("long.mp4", 0.0, 240.0, false))
+            let was = settled(now, 1).shown
+            for i in 0..40u64 { say(o, .Seek { at: 10.0 + i.to_f64() * 5.0, exact: true }); nap(30) }
+            let n = settled(now, 41)
+            assert (n.at - 205.0).abs() < 0.05 && n.shown > was + 8
+            // A little further on, where no new search is needed.
+            for i in 1..11u64 { say(o, .Seek { at: 205.02 + i.to_f64() * 0.4, exact: true }) ; nap(10) }
+            n = settled(now, 51)
+            assert (n.at - 209.0).abs() < 0.05
+        }
+    }
+}
+
+test "steps go over a cut, and the film goes on from there" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
+        with_player() { o, now =>
+            let parts: Vec<Piece> = [Piece { file: 0, from: 10.0 / 24.0, to: 14.0 / 24.0 }, Piece { file: 0, from: 50.0 / 24.0, to: 90.0 / 24.0 }]
+            say(o, Order.Load { files: ["out/films/steps.mp4"], pieces: parts, at: 0.0, play: false })
+            say(o, .Glow(true))
+            assert number_of(settled(now, 2)) == 10
+            say(o, .Step(3))
+            assert number_of(settled(now, 3)) == 13
+            say(o, .Step(1))
+            let n = settled(now, 4)
+            assert number_of(n) == 50 && (n.at - 4.0 / 24.0).abs() < 0.001
+            say(o, .Step(-1))
+            assert number_of(settled(now, 5)) == 13
+            say(o, .Step(2))
+            assert number_of(settled(now, 6)) == 51
+            say(o, .Play)
+            let _ = rolling(now, 7)
+            nap(500)
+            say(o, .Pause)
+            n = settled(now, 8)
+            assert n.at > 14.0 / 24.0 && n.at < 1.0 && (n.seen - n.at).abs() < 0.05
+            let k = (n.seen * 24.0).round().to_i64()
+            say(o, .Step(-1))
+            n = settled(now, 9)
+            assert (n.at * 24.0).round().to_i64() == k - 1 && number_of(n) == k - 1 + 46
+        }
+    }
+}
+
 test "parts play on without a gap, from one file or two" {
     provide { std.tasks.PoolTasks, std.sys.Clock.Live, Av, Mac } {
         with_player() { o, now =>
             let parts: Vec<Piece> = [Piece { file: 0, from: 0.5, to: 1.0 }, Piece { file: 0, from: 3.0, to: 3.5 }, Piece { file: 1, from: 1.0, to: 1.5 }]
             say(o, Order.Load { files: ["out/films/h264.mp4", "out/films/vp9.webm"], pieces: parts, at: 0.0, play: true })
-            let _ = settled(now, 1)
+            let _ = rolling(now, 1)
             let t = std.sys.Clock.now()
             let n = look(now)
             while !n.ended && std.sys.Clock.now() < t + 4_000_000_000 { nap(5); n = look(now) }
@@ -105,10 +201,10 @@ test "every kind of film plays" {
             for f in ["hevc10.mkv", "hdr10.mkv", "hlg.mp4", "av1.mp4", "prores.mov", "mpeg4.avi", "wmv.wmv", "mpeg2.ts", "flv.flv", "turned.mp4", "surround.mkv", "song.mp3"] {
                 say(o, load(f, 0.0, 6.0, true))
                 done += 1
-                let _ = settled(now, done)
-                nap(500)
+                let _ = rolling(now, done)
+                nap(450)
                 let n = look(now)
-                assert !n.failed && n.playing && n.at > 0.25 && n.at < 0.7
+                assert !n.failed && n.playing && n.at > 0.35 && n.at < 0.7
                 if f != "song.mp3" { assert n.shown > 10 }
             }
             say(o, load("nothing.mp4", 0.0, 6.0, true))
@@ -162,8 +258,8 @@ test "at any speed the picture is where the clock is" {
                     say(o, .Speed(v))
                     say(o, .Play)
                     done += 3
-                    let _ = settled(now, done)
-                    nap(500)
+                    let _ = rolling(now, done)
+                    nap(300)
                     let a = look(now)
                     nap(1000)
                     let b = look(now)
