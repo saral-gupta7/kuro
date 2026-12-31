@@ -119,6 +119,7 @@ fn Session.after_g(mut s: Session, k: Key) needs { std.sys.Fs } {
         'r' => s.asks.push(.Reveal(s.facts.path.clone()))
         's' => { s.clear(); s.open_dial(); return }
         '=' => s.flip_pace()
+        'm' => { s.flip(); s.note_change() }
         _ => ()
     }
     s.clear()
@@ -308,8 +309,8 @@ fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
         ' ' => s.asks.push(.Play(!s.playing))
         'j' | DOWN => s.louder(0.0 - 0.05 * s.times().to_f64())
         'k' | UP => s.louder(0.05 * s.times().to_f64())
-        'H' => s.asks.push(.Step(0 - s.times().to_i64()))
-        'L' => s.asks.push(.Step(s.times().to_i64()))
+        'H' => s.by_pictures(0 - s.times().to_i64())
+        'L' => s.by_pictures(s.times().to_i64())
         'd' | 'y' | 'c' => { s.op = k.ch; hold = true }
         'x' => { s.op = 'x'; s.operate(s.now, s.now + s.frame() * s.times().to_f64()) }
         'D' => { s.op = 'd'; s.operate(s.now, s.dur()) }
@@ -325,10 +326,8 @@ fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
         'K' => { s.mode = .Colour }
         '-' => s.go_library()
         ':' => s.ask_menu("")
-        '/' => s.ask_rack(.Films)
         'n' => s.next_found(true)
         'N' => s.next_found(false)
-        'm' => s.mute()
         'M' => { s.wait = .Mark; hold = true }
         '\'' | '`' => { s.wait = .Go; hold = true }
         'g' => { s.wait = .G; hold = true }
@@ -338,8 +337,7 @@ fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
         '@' => { s.wait = .Play; hold = true }
         'r' => s.turn_by(s.times())
         'R' => s.turn_by(4 - s.times() % 4)
-        'F' => { let e = s.edit.clone(); e.mirror = !e.mirror; let at = s.now; s.change(move e, at); s.note_change() }
-        'f' | ENTER => if k.ch == ENTER && s.intro() is .Some(_) { s.go(s.intro() ?? 0.0, true) } else { s.asks.push(.Fill) }
+        ENTER => if s.intro() is .Some(t) { s.go(t, true) } else { s.asks.push(.Fill) }
         '\\' => s.toggle_wipe()
         's' => s.asks.push(.Frame(""))
         'S' => s.ask_rack(.Words)
@@ -348,11 +346,23 @@ fn Session.watching(mut s: Session, k: Key) needs { std.sys.Fs } {
         'o' => s.asks.push(.Pick)
         'O' => s.asks.push(.Reveal(s.facts.path.clone()))
         'J' => s.beside_film(1)
-        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC => { if s.info { s.info = false } else if s.wipe is .Some(_) { s.wipe = .None; s.asks.push(.Wear) } else if s.zoom > 1.0 { s.after_z(key('0')) } else if !s.beside.is_empty() { s.run("only") } else if s.hush { s.hush = false } else { s.asks.push(.Stop) } }
-        _ => if s.motion(k) is .Some(t) { s.moved(t); return }
+        _ => if !s.anywhere(k) { if s.motion(k) is .Some(t) { s.moved(t); return } }
     }
     if !hold { s.clear() }
+}
+
+/// The keys that do the same wherever one is. False when `k` isn't one of them.
+fn Session.anywhere(mut s: Session, k: Key) -> bool needs { std.sys.Fs } {
+    match k.ch {
+        'f' => s.asks.push(.Fill)
+        'F' => s.asks.push(.Whole)
+        'm' => s.mute()
+        '/' => s.ask_rack(.Films)
+        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
+        _ => return false
+    }
+    true
 }
 
 /// The dial for the speed, over whatever is going on.
@@ -392,6 +402,8 @@ fn Session.turn_by(mut s: Session, n: u64) {
     s.change(move e, at)
     s.note_change()
 }
+
+fn Session.flip(mut s: Session) { let e = s.edit.clone(); e.mirror = !e.mirror; let at = s.now; s.change(move e, at) }
 
 fn Session.toggle_wipe(mut s: Session) {
     if s.wipe is .Some(_) { s.wipe = .None } else if s.edit.tone.is_plain() { s.say("The colours are as they were filmed"); return } else { s.wipe = .Some(0.5) }
@@ -514,14 +526,10 @@ fn Session.editing(mut s: Session, k: Key) needs { std.sys.Fs } {
         'p' => { s.now = s.sel_a; s.put_in(); s.fit_sel() }
         'u' => { s.step_back(false); s.fit_sel() }
         ':' => { s.part = .Some((s.sel_a, s.sel_b)); s.ask_menu("") }
-        '/' => s.ask_rack(.Films)
-        'f' => s.asks.push(.Fill)
-        'm' => s.mute()
         'g' => { s.wait = .G; return }
         '"' => { s.wait = .Reg; return }
-        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC | 'v' => { s.mode = .Watch; s.part = .None }
-        _ => ()
+        _ => { let _ = s.anywhere(k) }
     }
     s.clear()
 }
@@ -582,12 +590,8 @@ fn Session.colouring(mut s: Session, k: Key) needs { std.sys.Fs } {
         'u' => s.step_back(false)
         'g' => { s.wait = .G; return }
         ':' => s.ask_menu("")
-        '/' => s.ask_rack(.Films)
-        'f' => s.asks.push(.Fill)
-        'm' => s.mute()
-        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC | 'K' | ENTER | 'q' => { s.mode = .Watch; if s.wipe is .Some(_) { s.wipe = .None; s.asks.push(.Wear) } }
-        _ => ()
+        _ => { let _ = s.anywhere(k) }
     }
     s.gliding = glide
     s.clear()
@@ -617,11 +621,8 @@ fn Session.browsing(mut s: Session, k: Key) needs { std.sys.Fs } {
         HOME => s.shelf.move_by(0 - 1_000_000)
         ENTER | ' ' => s.enter_film()
         '-' => s.go_home()
-        'f' => s.asks.push(.Fill)
-        'm' => s.mute()
         'x' => { if s.shelf.at < s.shelf.shown.len() { let i = s.shelf.shown[s.shelf.at]; s.shelf.all[i].picked = !s.shelf.all[i].picked; s.shelf.move_by(1) } }
         'a' => { let on = false; for i in s.shelf.shown { if !s.shelf.all[i].picked { on = true } }; for i in s.shelf.shown.clone() { s.shelf.all[i].picked = on } }
-        '/' => s.ask_rack(.Films)
         ':' => s.ask_menu("")
         'O' => s.ask_rack(.Orders)
         'o' => s.asks.push(.Pick)
@@ -630,9 +631,8 @@ fn Session.browsing(mut s: Session, k: Key) needs { std.sys.Fs } {
         'y' => { let all = s.shelf.these(); if all.len() > 0 { let t = ""; for p in all { if !t.is_empty() { t.push("\n") }; t.push(p) }; s.asks.push(.CopyText(t)) } }
         'R' => if s.shelf.here() is .Some(f) { let p = f.path.clone(); s.asks.push(.Reveal(p)) }
         'v' | 's' => { let all = s.shelf.these(); if all.len() == 2 { s.asks.push(.Open([all[0].clone()])); s.asks.push(.Beside(all[1].clone())) } else { s.say("x chooses two films to compare") } }
-        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC => if !s.shelf.sift.is_empty() { s.shelf.sift = ""; s.shelf.arrange() } else if s.shelf.unpick() {} else if s.open { s.mode = .Watch } else { s.go_home() }
-        _ => ()
+        _ => { let _ = s.anywhere(k) }
     }
     s.clear()
 }

@@ -36,9 +36,9 @@ kbd { font: 400 .78em/1 "Geist Mono", ui-monospace, monospace; color: var(--ink)
 .seat { margin: 0 var(--pad); aspect-ratio: 1920 / 804 }
 .screen { position: relative; overflow: hidden; border-radius: var(--round); background: #0c0c0e; color: var(--on) }
 .screen > img, .screen > video { width: 100%; height: auto }
-.player { height: 100% } .player > .first { position: absolute; inset: 0; height: 100%; object-fit: cover } .player.begun > .first { display: none } .player > video { position: relative; width: 100%; height: 100%; object-fit: cover; transition: transform .5s var(--ease) } .player > video.turned { transform: scaleX(-1) }
+.player { height: 100% } .player > .first { position: absolute; inset: 0; height: 100%; object-fit: cover } .player.begun > .first { display: none } .player > video { position: relative; width: 100%; height: 100%; object-fit: cover; }
 /* the last column of the film is black, and stays out of sight */
-.player:not(.wide) > video { width: calc(100% + 6px); max-width: none; margin-left: -3px } .player.wide > video { object-fit: contain } .player.wide { position: fixed; inset: 0; z-index: 30; border-radius: 0; height: auto }
+.player:not(.wide, :fullscreen) > video { width: calc(100% + 6px); max-width: none; margin-left: -3px } :is(.player.wide, .player:fullscreen) > video { object-fit: contain } .player:fullscreen { border-radius: 0 } .player.wide { position: fixed; inset: 0; z-index: 30; border-radius: 0; height: auto }
 .foot { position: absolute; inset: auto 0 0; display: flex; align-items: center; gap: 14px; padding: 46px clamp(14px, 1.6vw, 24px) clamp(12px, 1.3vw, 18px); font-size: 13.5px; font-variant-numeric: tabular-nums; background: linear-gradient(transparent, #0009) }
 .foot button { display: grid; padding: 4px; margin: -4px } .foot svg { width: 21px; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
 .p1 { fill: #fff } .p2 { display: none } .playing .p1 { display: none } .playing .p2 { display: inline }
@@ -157,7 +157,7 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6p
 @media (max-width: 860px) {
   .top nav a:not(.button, .stay) { display: none } .group > div { position: static } .group dl { columns: 1 }
   .intro, .say, .two, .split2, .group { grid-template-columns: minmax(0, 1fr) } .intro { align-items: start }
-  .seat { aspect-ratio: 1.5 } .player > video { object-fit: cover } .player.wide > video { object-fit: contain }
+  .seat { aspect-ratio: 1.5 } .player > video { object-fit: cover } :is(.player.wide, .player:fullscreen) > video { object-fit: contain }
   .foot .all, .rate { display: none } .hero .keysrow > span { width: 100% }
   .view { min-height: 0 } .clip img { border-radius: 4px } .clip { padding: 0 1px } .clip.on::after { inset: 0 1px; border-radius: 4px }
   #tint > img { height: 300px; object-fit: cover; object-position: 48% 50% } .chips { max-width: calc(100% - 20px); overflow-x: auto; justify-content: flex-start; scrollbar-width: none }

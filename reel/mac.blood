@@ -26,7 +26,6 @@ pub shareable extern service Mac {
     fn floats(o: u64, m: u64, @ptr b: [f32], n: u64) -> u64 = "objc_msgSend";
     fn boxed(o: u64, m: u64, @ptr b: [f64], kind: std.ffi.CStr) -> u64 = "objc_msgSend";
     fn take(o: u64, m: u64, @ptr mut into: [u8], n: u64) = "objc_msgSend";
-    fn take_real(o: u64, m: u64, @ptr mut into: [f64], n: u64) = "objc_msgSend";
     @objc("setRate:time:") fn go(o: Thing, rate: f32, move at: Moment);
 
     fn keep(o: u64) -> u64 = "CFRetain";
@@ -71,6 +70,12 @@ pub shareable extern service Mac {
     fn push(ctx: u64) = "CGContextSaveGState";
     fn pop(ctx: u64) = "CGContextRestoreGState";
     fn move_by(ctx: u64, x: f64, y: f64) = "CGContextTranslateCTM";
+    fn tell_ear(of: u32, @ptr what: [u32], qn: u32, q: u64, @ptr mut n: [u32], @ptr mut out: [u32]) -> i32 = "AudioObjectGetPropertyData";
+    fn ear_new(device: u32, f: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> u64>, mine: u64, @ptr mut out: [u64]) -> i32 = "AudioDeviceCreateIOProcID";
+    fn ear_gone(device: u32, id: u64) -> i32 = "AudioDeviceDestroyIOProcID";
+    fn ear_on(device: u32, id: u64) -> i32 = "AudioDeviceStart";
+    fn ear_off(device: u32, id: u64) -> i32 = "AudioDeviceStop";
+    @c_symbol("kuro_silence") fn silence() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> u64>;
     fn sized(descriptor: u64, size: f64, matrix: u64) -> u64 = "CTFontCreateWithFontDescriptor";
     fn setter(said: u64) -> u64 = "CTFramesetterCreateWithAttributedString";
     fn suggest(setter: u64, move part: Run, how: u64, move room: Size, fits: u64) -> Size = "CTFramesetterSuggestFrameSizeWithConstraints";

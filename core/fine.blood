@@ -136,15 +136,11 @@ fn Session.finely(mut s: Session, k: Key) needs { std.sys.Fs } {
         's' => s.asks.push(.Frame(""))
         'u' => s.step_back(false)
         'g' => { s.wait = .G; return }
-        'm' => s.mute()
-        'f' => s.asks.push(.Fill)
         'M' => { s.wait = .Mark; return }
         '\'' | '`' => { s.wait = .Go; return }
         ':' => s.ask_menu("")
-        '/' => s.ask_rack(.Films)
-        '?' => { s.under = s.mode; s.mode = .Help; s.help_at = 0 }
         ESC | 't' | 'q' => s.mode = .Watch
-        _ => {
+        _ => if !s.anywhere(k) {
             if (k.ch == 'w' || k.ch == 'b' || k.ch == 'e') && !s.scenes_known { let all = "keys ${std.text.from_scalar(k.ch)}"; s.clear(); let _ = s.need_scenes(all); return }
             if s.motion(k) is .Some(t) { s.go(t, true) }
         }

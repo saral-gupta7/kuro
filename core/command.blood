@@ -5,7 +5,7 @@ namespace kuro
 /// waits for more.
 pub struct Action { pub name: str, pub keys: str, pub does: str }
 
-pub const ACTIONS: [Action; 54] = [
+pub const ACTIONS: [Action; 55] = [
     Action { name: "Edit", keys: "v", does: "v" }
     Action { name: "Colour", keys: "K", does: "K" }
     Action { name: "All films here", keys: "-", does: "-" }
@@ -49,6 +49,7 @@ pub const ACTIONS: [Action; 54] = [
     Action { name: "Paste colours and shape", keys: "gp", does: "gp" }
     Action { name: "Facts about the file", keys: "i", does: "i" }
     Action { name: "Fill the screen", keys: "f", does: "f" }
+    Action { name: "Full screen", keys: "F", does: "F" }
     Action { name: "Mute", keys: "m", does: "m" }
     Action { name: "Calm", keys: "⌘.", does: ":hush" }
     Action { name: "Compact library", keys: "c", does: ":compact" }
@@ -83,9 +84,9 @@ pub const HELP: [Hint; 80] = [
     Hint { keys: "S  A", does: "Subtitles, sound tracks" }
     Hint { keys: "zi  zo  zz", does: "Closer, further, all of it" }
     Hint { keys: "s  yit", does: "Save this picture, copy the words in it" }
-    Hint { keys: "f  m", does: "Fill the screen, mute" }
+    Hint { keys: "f  F  m", does: "Fill the screen, full screen, mute" }
     Hint { keys: "J  i", does: "Next film, facts" }
-    Hint { keys: "⌘.  ⌘G", does: "Calm: the bars go by themselves. Glass" }
+    Hint { keys: "⌘.  ⌘G", does: "Calm: only the film, bars at the lower edge. Glass" }
     Hint { keys: "", does: "Speed" }
     Hint { keys: "2.5  Enter", does: "Any speed from 0.05 to 100" }
     Hint { keys: "h  l", does: "Fine steps. H and L are large ones" }
@@ -107,7 +108,7 @@ pub const HELP: [Hint; 80] = [
     Hint { keys: "\"ay  \"ap", does: "Keep it under a name" }
     Hint { keys: "u  ^R  .", does: "Undo, redo, the same again" }
     Hint { keys: "qa  q  @a", does: "Record keys, stop, play them" }
-    Hint { keys: "r  F", does: "Turn, mirror" }
+    Hint { keys: "r  gm", does: "Turn, mirror" }
     Hint { keys: "=", does: "Level the sound" }
     Hint { keys: "!", does: "Filters" }
     Hint { keys: "\\", does: "Before and after, with a line to pull" }
@@ -196,7 +197,7 @@ pub const VERBS: [Verb; 50] = [
     Verb { name: "map", args: "key keys", note: "Give a key something else to do" }
     Verb { name: "settings", args: "", note: "How Kuro behaves" }
     Verb { name: "update", args: "", note: "Look for a newer Kuro, and put it in place" }
-    Verb { name: "hush", args: "", note: "Calm: the bars go by themselves" }
+    Verb { name: "hush", args: "", note: "Calm: only the film. The bars wait at the lower edge" }
     Verb { name: "help", args: "", note: "Every key" }
     Verb { name: "stop", args: "", note: "Stop what is being made" }
     Verb { name: "q", args: "", note: "Close the film" }
@@ -623,12 +624,17 @@ fn Session.two_times(s: Session, rest: str) -> Option<(f64, f64)> {
     if a < 0.0 || b <= a { .None } else { .Some((a, std.f64.min(b, s.dur()))) }
 }
 
+/// What the film is called, without its ending.
+fn Session.stem(s: Session) -> str {
+    let base = std.path.file_name(s.facts.path) ?? "film"
+    let k = kind_of(base)
+    if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+}
+
 /// Where a new file goes when only part of its name was said.
 pub fn Session.out_path(s: Session, name: str, usual: str) -> str needs { std.sys.Fs } {
     let dir = std.path.parent(s.facts.path) ?? "."
-    let base = std.path.file_name(s.facts.path) ?? "film"
-    let k = kind_of(base)
-    let stem = if k.is_empty() { base.clone() } else { base[..base.len() - k.len() - 1].clone() }
+    let stem = s.stem()
     let want = if name.is_empty() { "$dir/$stem$usual" } else if name.starts_with(".") { "$dir/$stem$name" } else { s.expand(name) }
     free_name(want, { p => std.sys.Fs.exists(p) ?? false })
 }
@@ -660,15 +666,16 @@ fn Session.make(mut s: Session, rest: str, usual: str) needs { std.sys.Fs } {
     }
 }
 
+/// The first word of a command, and what comes after it.
+pub fn worded(t: str) -> (str, str) { let gap = t.find(" ") ?? t.len(); (t[..gap].clone(), if gap < t.len() { t[gap + 1..].trim() } else { "" }) }
+
 /// Does a command.
 pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
     s.rev += 1
     let t = raw.trim()
     if t.starts_with(":") { t = t[1..].clone() }
     if t.is_empty() { return }
-    let gap = t.find(" ") ?? t.len()
-    let verb = t[..gap].clone()
-    let rest = if gap < t.len() { t[gap + 1..].trim() } else { "" }
+    let (verb, rest) = worded(t)
     // These need no film.
     match verb {
         "e" | "edit" | "open" => { if rest.is_empty() { s.asks.push(.Pick) } else { s.asks.push(.Open([s.expand(rest)])) }; return }
@@ -689,8 +696,9 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
         "theme" | "colorscheme" | "colo" => { if rest.is_empty() { s.ask_rack(.Themes) } else if theme_at(rest) is .Some(i) { s.set.theme = i } else { s.warn("There is no theme “$rest”") }; return }
         "welcome" => { s.asks.push(.Play(false)); s.step_at = 0; s.mode = .Welcome; return }
         "help" | "h" => { s.under = if s.mode is .Menu { s.under } else { s.mode }; s.mode = .Help; s.help_at = 0; return }
-        "hush" => { s.hush = !s.hush; return }
-        "full" | "fill" => { s.asks.push(.Fill); return }
+        "hush" => { s.hush = !s.hush; if s.hush && s.mode is .Fine | .Edit | .Colour | .Speed { s.mode = .Watch }; return }
+        "fill" => { s.asks.push(.Fill); return }
+        "full" => { s.asks.push(.Whole); return }
         "stop" => { s.asks.push(.Stop); return }
         "update" => { s.check_update(true); return }
         "qa" | "quit" | "qa!" => { s.asks.push(.Quit); return }
@@ -739,7 +747,7 @@ pub fn Session.run(mut s: Session, raw: str) needs { std.sys.Fs } {
             s.change(move e, at)
         }
         "rotate" => { let d = if rest.is_empty() || rest == "right" { 90.0 } else if rest == "left" { 270.0 } else { std.num.parse_f64(rest) ?? -1.0 }; let q = (d / 90.0).round().to_i64(); if d % 90.0 != 0.0 { s.warn("Films turn by quarters: 90, 180 or 270") } else { s.turn_by(((q % 4 + 4) % 4).to_u64()) } }
-        "flip" => { e.mirror = !e.mirror; s.change(move e, at) }
+        "flip" => s.flip()
         "pace" => { let v = std.num.parse_f64(rest.trim_matches("x")) ?? 0.0; if rest.is_empty() { s.open_dial() } else if v < SLOWEST || v > FASTEST { s.warn("Speeds go from 0.05 to 100") } else { s.set_pace(v); s.pace_said() } }
         "precise" => { s.mode = .Watch; s.start_fine() }
         "speed" => {

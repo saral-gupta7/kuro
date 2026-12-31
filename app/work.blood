@@ -33,12 +33,28 @@ const TILE: u64 = 640
 /// The one beside the list.
 pub const LARGE: u64 = 1200
 
+/// A film that is looked into again and again stays open meanwhile.
+struct Look { peek: Vec<reel.Peek> = [], of: str = "" }
+
+fn Look.shut(mut l: Look) needs { reel.Av, reel.Mac } { for p in mut l.peek { p.shut() }; l.peek = [] }
+fn Look.into(mut l: Look, path: str, keys: bool) -> bool needs { reel.Av, reel.Mac } {
+    if l.of != path || l.peek.len() == 0 {
+        l.shut()
+        l.of = path.clone()
+        if reel.Peek.open(path, keys) is .Some(p) { l.peek.push(move p) }
+    }
+    l.peek.len() > 0
+}
+
 pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { reel.Av, reel.Mac, std.sys.Fs } {
-    let kept: Vec<reel.Peek> = []
-    let of = ""
-    let exact: Vec<reel.Peek> = []
-    let exact_of = ""
-    while (try std.sync.Channel.recv(jobs)).ok() is .Some(j) {
+    let kept = Look {}
+    let exact = Look {}
+    loop {
+        let next: Option<Eye> = .None
+        // An open film takes a lot of room, so it is shut when nobody has asked for a while.
+        if kept.peek.len() + exact.peek.len() > 0 { if std.sync.Channel.recv_timeout(jobs, 1_500_000_000) is .Ok(j) { next = .Some(move j) } else { kept.shut(); exact.shut() } }
+        if next is .None { next = (try std.sync.Channel.recv(jobs)).ok() }
+        let .Some(j) = next else { break }
         match j {
             .Know(path) => {
                 let about = reel.probe(path)
@@ -54,23 +70,11 @@ pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { 
             }
             .Folders { root, deep } => { let all: Vec<kuro.Folder> = if deep { kuro.find_folders(root) } else { [kuro.peek_folder(root)] }; let _ = std.sync.Channel.send(back, Seen.Folders { all: move all, root, deep }) }
             .Still { path, at, key, most } => {
-                if of != path || kept.len() == 0 {
-                    for p in mut kept { p.shut() }
-                    kept = []
-                    of = path.clone()
-                    if reel.Peek.open(path, true) is .Some(p) { kept.push(move p) }
-                }
-                let img: Option<image.Image> = if kept.len() > 0 { kept[0].at(at, most, false) } else { .None }
+                let img: Option<image.Image> = if kept.into(path, true) { kept.peek[0].at(at, most, false) } else { .None }
                 let _ = std.sync.Channel.send(back, Seen.Still { key, img: move img })
             }
             .Pics { path, from, each, key } => {
-                if exact_of != path || exact.len() == 0 {
-                    for p in mut exact { p.shut() }
-                    exact = []
-                    exact_of = path.clone()
-                    if reel.Peek.open(path, false) is .Some(p) { exact.push(move p) }
-                }
-                let all: Vec<(u64, image.Image)> = if exact.len() > 0 { exact[0].some(from, 8, each, 260) } else { [] }
+                let all: Vec<(u64, image.Image)> = if exact.into(path, false) { exact.peek[0].some(from, 8, each, 260) } else { [] }
                 let _ = std.sync.Channel.send(back, Seen.Pics { path, key, from, each, all: move all })
             }
             .Whole { path, at, why } => {
@@ -87,8 +91,8 @@ pub fn watch(jobs: std.sync.Channel<Eye>, back: std.sync.Channel<Seen>) needs { 
             }
         }
     }
-    for p in mut kept { p.shut() }
-    for p in mut exact { p.shut() }
+    kept.shut()
+    exact.shut()
 }
 
 /// For the hands: threads that have FFmpeg do something.

@@ -6,7 +6,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "memcpy", "_exit", "malloc_zone_pressure_relief", "strlen", "objc_msgSend", "objc_getClass", "sel_registerName", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
-            "setRate:time:", "CF*", "CG*", "CT*", "class_replaceMethod", "object_getClass", "kuro_opened", "kuro_over", "kuro_dropped", "CV*", "CM*", "VTCreateCGImageFromCVPixelBuffer", "av_*", "avformat_*", "avcodec_*", "sws_*", "swr_*"
+            "setRate:time:", "CF*", "CG*", "CT*", "class_replaceMethod", "object_getClass", "kuro_opened", "kuro_over", "kuro_dropped", "kuro_silence", "AudioObjectGetPropertyData", "AudioDevice*", "CV*", "CM*", "VTCreateCGImageFromCVPixelBuffer", "av_*", "avformat_*", "avcodec_*", "sws_*", "swr_*"
         ]
         macos: Link {
             lib_dirs: ["vendor/lib"]

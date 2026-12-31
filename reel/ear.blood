@@ -1,0 +1,59 @@
+/// Keeps the way to the loudspeakers open. The Mac closes it seconds after a film was paused, and earphones without a
+/// wire then take a second or two before anything is heard again. So nothing is played for a while, which holds it open;
+/// and where it had to be opened anew, the film waits for it.
+namespace reel
+
+/// Since when the way is open (0 when it isn't), and whether what is at its end takes long to wake.
+@derive(Copy)
+struct Ear { since: u64 = 0, slow: bool = false }
+
+/// How long it is held open after a pause. Longer would keep a telephone from having the same earphones.
+const KEPT: u64 = 180_000_000_000
+const FOR_GOOD: u64 = 1 << 62
+/// Said instead of a time: that was all.
+const NO_MORE: u64 = 1
+
+/// Whether sound that begins at `t` is heard from its beginning.
+fn Ear.open(e: Ear, t: u64) -> bool { e.since != 0 && t >= e.since + (if e.slow { 2_000_000_000 } else { 250_000_000 }) }
+
+@c_fn("kuro_silence")
+fn silence(device: u64, now: u64, had: u64, had_at: u64, out: u64, out_at: u64, mine: u64) -> u64 { 0 }
+
+const WHOLE: u32 = 0x676c6f62
+
+fn about_ear(of: u32, what: u32) -> u32 needs { Mac } {
+    let at: [u32; 3] = [what, WHOLE, 0]
+    let n: [u32; 1] = [4]
+    let out: [u32; 1] = [0]
+    if Mac.tell_ear(of, at, 0, 0, mut n, mut out) == 0 { out[0] } else { 0 }
+}
+
+/// A thread of its own, as the Mac may take its time. `until` says how long the way is to stay open.
+fn keep_ear(until: std.sync.Channel<u64>, ear: Shared<Mutex<Ear>>) needs { Mac } {
+    let end: u64 = 0
+    let device: u32 = 0
+    let mine: [u64; 1] = [0]
+    loop {
+        let said: Vec<u64> = []
+        if std.sync.Channel.recv_timeout(until, if device != 0 { 1_000_000_000 } else { 3_600_000_000_000 }) is .Ok(v) { said.push(v) }
+        let _ = std.sync.Channel.drain(until, mut said)
+        for v in said { if end != NO_MORE { end = v } }
+        // Another one may have been plugged in meanwhile.
+        let wanted = std.perf.now_ns() < end
+        let want = if wanted { about_ear(1, 0x644f7574) } else { 0 }
+        if want != device || want == 0 {
+            if device != 0 { let _ = Mac.ear_off(device, mine[0]); let _ = Mac.ear_gone(device, mine[0]) }
+            device = want
+            let e = Ear {}
+            if want != 0 {
+                let kind = about_ear(want, 0x7472616e)
+                let awake = about_ear(want, 0x676f6e65) != 0
+                let t = std.perf.now_ns()
+                let ok = Mac.ear_new(want, Mac.silence(), 0, mut mine) == 0 && Mac.ear_on(want, mine[0]) == 0
+                e = Ear { since: if awake || !ok { 1 } else { t }, slow: kind == 0x626c7565 || kind == 0x626c6561 }
+            } else if wanted { e.since = 1 }
+            Shared.with_mutex(ear) { mut m => m = e }
+        }
+        if end == NO_MORE { return }
+    }
+}

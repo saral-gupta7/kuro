@@ -4,7 +4,7 @@ namespace reel
 pub struct Chapter { pub at: f64, pub name: str }
 
 /// One of the sounds or subtitles in a file.
-pub struct Track { pub index: i32, pub lang: str = "", pub title: str = "", pub codec: str = "", pub channels: u64 = 0, pub rate: u64 = 0, pub usual: bool = false }
+pub struct Track { pub index: i32, pub lang: str = "", pub title: str = "", pub codec: str = "", pub channels: u64 = 0, pub rate: u64 = 0 }
 
 @derive(Copy, Eq, Show)
 pub enum Range { Plain, Pq, Hlg }
@@ -60,8 +60,13 @@ pub struct Film {
     pub bare: bool = false
     pub apart: f64 = 0.0
     read_to: f64 = -1.0e9
-    /// Whether the Mac's own chip decodes it.
+    /// Whether the Mac's own chip decodes it. Where it doesn't, that takes `hands` threads; with it more than one would
+    /// only take memory. Which it is shows with the first picture.
     pub on_chip: bool = false
+    hands: u64 = 1
+    /// All of them are at work already.
+    full: bool = false
+    went: f64 = 0.0
 }
 
 fn stream(ctx: u64, i: i32) -> u64 needs { Av } { w64(w64(ctx, FMT_STREAMS), i.to_u64() * 8) }
@@ -72,7 +77,7 @@ fn track(ctx: u64, i: i32) -> Track needs { Av } {
     let meta = w64(s, ST_META)
     Track {
         index: i, lang: tagged(meta, c"language"), title: tagged(meta, c"title"), codec: words(Av.name_of(w32(p, PAR_ID)))
-        channels: w32(p, PAR_LAYOUT + LAYOUT_N).to_u64(), rate: w32(p, PAR_RATE).to_u64(), usual: (w32(s, ST_DISPOSITION) & DISP_DEFAULT) != 0
+        channels: w32(p, PAR_LAYOUT + LAYOUT_N).to_u64(), rate: w32(p, PAR_RATE).to_u64()
     }
 }
 
@@ -90,8 +95,8 @@ fn turned(par: u64) -> u64 needs { Av } {
     0
 }
 
-/// Opens a film for its pictures, its sound or both. `threads` is for decoders without a chip.
-pub fn Film.open(path: str, pictures: bool, sound: bool, threads: u64) -> Option<Film> needs { Av } {
+/// Opens a film for its pictures, its sound or both. `hands` is how many threads decode what the chip can't.
+pub fn Film.open(path: str, pictures: bool, sound: bool, hands: u64) -> Option<Film> needs { Av } {
     Av.quiet(8)
     let ctx: [u64; 1] = [0]
     let none: [u64; 1] = [0]
@@ -100,14 +105,14 @@ pub fn Film.open(path: str, pictures: bool, sound: bool, threads: u64) -> Option
         if c is .Some(p) { Av.open(mut ctx, p, 0, mut none) >= 0 } else { false }
     }
     if !ok || ctx[0] == 0 { return .None }
-    let f = Film { path: path.clone(), about: About {}, ctx: ctx[0] }
+    let f = Film { path: path.clone(), about: About {}, ctx: ctx[0], hands }
     if Av.look(f.ctx, 0) < 0 { f.shut(); return .None }
     f.read_about()
     if f.about.sounds.len() == 0 && f.video < 0 { f.shut(); return .None }
     f.pkt = Av.packet()
     f.frame = Av.frame()
     f.soft = Av.frame()
-    if pictures && f.video >= 0 { f.open_pictures(threads) }
+    if pictures && f.video >= 0 { f.open_pictures() }
     if sound && f.audio >= 0 { f.open_sound(f.audio) }
     f.spare()
     .Some(move f)
@@ -172,27 +177,29 @@ fn Film.read_about(mut f: Film) needs { Av } {
     f.about.h = if f.about.turn % 2 == 1 { sw } else { sh }
 }
 
-fn Film.open_pictures(mut f: Film, threads: u64) needs { Av } {
+fn Film.open_pictures(mut f: Film) needs { Av } {
     let s = stream(f.ctx, f.video)
-    let p = w64(s, ST_PAR)
     f.vbase = ratio(s, ST_BASE)
-    let id = w32(p, PAR_ID)
     let dev: [u64; 1] = [0]
     if Av.chip(mut dev, HW_VT, 0, 0, 0) >= 0 { f.chip = dev[0] }
     // FFmpeg's own AV1 only works with a chip that not every Mac has; dav1d works on all of them.
-    let dec = if id == CODEC_AV1 { Av.decoder_named(c"libdav1d") } else { Av.decoder(id) }
+    let id = w32(w64(s, ST_PAR), PAR_ID)
+    f.full = id == CODEC_AV1
+    if f.full { f.start_pictures(Av.decoder_named(c"libdav1d"), f.hands) } else { f.start_pictures(Av.decoder(id), 1) }
+}
+
+fn Film.start_pictures(mut f: Film, dec: u64, hands: u64) needs { Av } {
+    let one: [u64; 1] = [f.vdec]
+    if f.vdec != 0 { Av.stop(mut one); f.vdec = 0 }
     if dec == 0 { return }
+    let s = stream(f.ctx, f.video)
     f.vdec = Av.context(dec)
-    let _ = Av.settle(f.vdec, p)
+    let _ = Av.settle(f.vdec, w64(s, ST_PAR))
     if f.chip != 0 { set64(f.vdec, CTX_HW, Av.share(f.chip)) }
-    set32(f.vdec, CTX_THREADS, threads.to_i32())
+    set32(f.vdec, CTX_THREADS, hands.to_i32())
     let base: [i32; 2] = [w32(s, ST_BASE), w32(s, ST_BASE + 4)]
     let _ = Av.put32(f.vdec + CTX_BASE, base, 8)
-    if Av.start(f.vdec, dec, 0) < 0 {
-        let one: [u64; 1] = [f.vdec]
-        Av.stop(mut one)
-        f.vdec = 0
-    }
+    if Av.start(f.vdec, dec, 0) < 0 { one = [f.vdec]; Av.stop(mut one); f.vdec = 0 }
 }
 
 fn Film.open_sound(mut f: Film, index: i32) needs { Av } {
@@ -269,13 +276,17 @@ pub fn Film.shut(mut f: Film) needs { Av } {
 
 /// Goes to the last picture that stands by itself at or before `t`.
 pub fn Film.go(mut f: Film, t: f64) needs { Av } {
+    f.went = t
     drop_packets(mut f.vq, mut f.vat)
     drop_packets(mut f.aq, mut f.aat)
     let at = std.f64.max(t, 0.0) + f.start
     let main = if f.vdec != 0 { f.video } else { f.audio }
     let base = if f.vdec != 0 { f.vbase } else { f.abase }
     let units = if base > 0.0 { (at / base).floor().to_i64() } else { 0 }
-    if Av.seek(f.ctx, main, units, SEEK_BACK) < 0 { let _ = Av.seek(f.ctx, -1, (at * 1_000_000.0).to_i64(), SEEK_BACK) }
+    // What was meant for broadcasting has no list of its pictures, and looking for the first one finds a later one.
+    let top = t <= 0.0 && f.about.kind.starts_with("mpeg") && Av.seek(f.ctx, -1, 0, SEEK_BYTE) >= 0
+    // Where nothing begins at or before that place, the next one after it will do.
+    if !top && Av.seek(f.ctx, main, units, SEEK_BACK) < 0 && Av.seek(f.ctx, -1, (at * 1_000_000.0).to_i64(), SEEK_BACK) < 0 { let _ = Av.seek(f.ctx, main, units, 0) }
     if f.vdec != 0 { Av.forget(f.vdec) }
     if f.adec != 0 { Av.forget(f.adec) }
     if f.mixer != 0 {
@@ -330,7 +341,17 @@ pub fn Film.next_picture(mut f: Film) -> bool needs { Av } {
     loop {
         if f.vdone { return false }
         let r = Av.take(f.vdec, f.frame)
-        if r >= 0 { f.on_chip = w32(f.frame, FR_FORMAT) == PIX_VT; return true }
+        if r >= 0 {
+            f.on_chip = w32(f.frame, FR_FORMAT) == PIX_VT
+            if f.on_chip || f.hands < 2 || f.full { return true }
+            f.full = true
+            Av.frame_clear(f.frame)
+            let how = w32(f.vdec, CTX_SKIP)
+            f.start_pictures(Av.decoder(w32(w64(stream(f.ctx, f.video), ST_PAR), PAR_ID)), f.hands)
+            if f.vdec != 0 { set32(f.vdec, CTX_SKIP, how) }
+            f.go(f.went)
+            continue
+        }
         if r != ERR_AGAIN { f.vdone = true; return false }
         while f.vat >= f.vq.len() && f.pull() {}
         let p = next_of(mut f.vq, mut f.vat)

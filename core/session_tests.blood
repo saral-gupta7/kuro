@@ -133,7 +133,7 @@ test "colours by hand" {
         type_in(mut s, "\\"); assert s.wipe is .Some(_)
         type_in(mut s, "<esc>gy"); assert s.wipe is .None
         type_in(mut s, "ugp"); assert s.edit.tone.look == 1
-        type_in(mut s, "r:crop 1:1<cr>F"); assert s.edit.turn == 1 && s.edit.crop.w < 0.6 && s.edit.mirror
+        type_in(mut s, "r:crop 1:1<cr>gm"); assert s.edit.turn == 1 && s.edit.crop.w < 0.6 && s.edit.mirror
         type_in(mut s, ":reset<cr>"); assert s.edit.is_plain(10.0)
         type_in(mut s, "u"); assert s.edit.mirror
     }
@@ -150,7 +150,7 @@ test "the list behind the colon" {
         type_in(mut s, "<esc>:nothing at all<cr>"); assert s.bad
         type_in(mut s, ":w<cr>"); assert s.note.starts_with("Nothing was changed")
         s.asks.clear()
-        type_in(mut s, "F:w<cr>")
+        type_in(mut s, "gm:w<cr>")
         if s.asks[s.asks.len() - 1] is .Make { wish, .. } { assert wish.to == "/films/walk edited.mp4" } else { assert false }
         type_in(mut s, ":settings<cr>"); assert s.rack is .Settings
         let was = s.set.resume
@@ -380,14 +380,18 @@ test "an export, line by line" {
     }
 }
 
-test "f fills, m is quiet, and F turns it round" {
+test "f fills, F is the whole screen, m is quiet, and gm turns it round" {
     provide { std.sys.Fs.Empty } {
         let s = some()
         type_in(mut s, "f"); assert s.asks[0] is .Fill && !s.edit.mirror
         type_in(mut s, "m"); assert s.muted
         type_in(mut s, "m"); assert !s.muted
-        type_in(mut s, "F"); assert s.edit.mirror
+        type_in(mut s, "F"); assert s.asks[s.asks.len() - 1] is .Whole && !s.edit.mirror
+        type_in(mut s, "gm"); assert s.edit.mirror
         type_in(mut s, ":glass<cr>"); assert s.set.glass
+        // Calm is only the film, from wherever one is.
+        type_in(mut s, "t:hush<cr>"); assert s.hush && s.mode is .Watch
+        type_in(mut s, ":hush<cr>t"); assert !s.hush && s.mode is .Fine
     }
 }
 

@@ -40,7 +40,7 @@ for t in kuro arrakis railway hollow construct; do try "theme $t" "$p/talk.mkv" 
 try "home" --keys ''
 try "a folder by its path" --keys "$p~"
 try "the themes" "$p/talk.mkv" --keys ':theme~'
-for k in t tjj3l t2Gi9God gs 'gs100~' 'gs0.05~' '9>' v K : '?' S A i ! - 'g/shepherd~' '/' 'gx' 'gh' f F m ':' ':glass~' 'www' 'dd' 'zi'; do try "keys $k" "$p/talk.mkv" --keys "$k"; done
+for k in t tjj3l t2Gi9God gs 'gs100~' 'gs0.05~' '9>' v K : '?' S A i ! - 'g/shepherd~' '/' 'gx' 'gh' f F gm m ':' ':glass~' 'www' 'dd' 'zi'; do try "keys $k" "$p/talk.mkv" --keys "$k"; done
 
 makes "copied as it is"      h264.mp4   ':w a.mp4~'                 a.mp4   'h264.*1280x720'
 makes "trimmed"              h264.mp4   ':2~d$:w b.mp4~'            b.mp4   '00:00:02\.0'

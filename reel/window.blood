@@ -40,10 +40,16 @@ pub fn Frame.pinched(mut f: Frame) -> f64 needs { Mac } {
 
 pub fn Frame.is_whole(f: Frame) -> bool needs { Mac } { f.window != 0 && (Mac.ask(f.window, Mac.name(c"styleMask")) & 16384) != 0 }
 
+/// Whether any of the window can be seen: not when it is covered, or on a desktop that isn't in front.
+pub fn Frame.is_seen(f: Frame) -> bool needs { Mac } { f.window != 0 && (Mac.ask(f.window, Mac.name(c"occlusionState")) & 2) != 0 }
+
 /// Whether the window is as large as the screen lets it be, which isn't the Mac's full screen: it stays among the others.
 pub fn Frame.is_filled(f: Frame) -> bool needs { Mac } { f.window != 0 && (Mac.ask(f.window, Mac.name(c"isZoomed")) & 255) != 0 }
 /// Makes it so, or as it was before.
 pub fn Frame.fill(f: Frame) needs { Mac } { if f.window != 0 && !f.is_whole() { let _ = Mac.one(f.window, Mac.name(c"zoom:"), 0) } }
+
+/// The Mac's own full screen, on a desktop of its own, or back.
+pub fn Frame.make_whole(f: Frame) needs { Mac } { if f.window != 0 { let _ = Mac.one(f.window, Mac.name(c"toggleFullScreen:"), 0) } }
 
 /// Shows or hides the three round buttons.
 pub fn Frame.show_buttons(mut f: Frame, on: bool) needs { Mac } {
@@ -56,7 +62,7 @@ pub fn Frame.show_buttons(mut f: Frame, on: bool) needs { Mac } {
 pub fn give_back() needs { Mac } { let _ = Mac.give_back(0, 0) }
 
 /// Ends Kuro at once. The usual way lets every library tidy up first, and one of them may be what is stuck.
-pub fn leave() needs { Mac } { Mac.leave(0) }
+pub fn leave(code: i32) needs { Mac } { Mac.leave(code) }
 
 /// Puts the pointer away until it moves again.
 pub fn hide_pointer() needs { Mac } { let _ = Mac.one(Mac.kind(c"NSCursor"), Mac.name(c"setHiddenUntilMouseMoves:"), 1) }
